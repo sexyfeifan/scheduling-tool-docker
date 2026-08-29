@@ -72,7 +72,7 @@ function createApp(options = {}) {
 
   app.disable('x-powered-by');
   app.use(cors({ origin: true }));
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '20mb' }));
   app.use(securityHeaders);
   app.use(pinoHttp({ logger, autoLogging: { ignore: (req) => req.url === '/events' } }));
   app.use(csrfProtection);
@@ -191,7 +191,8 @@ function createApp(options = {}) {
     try {
       addHistoryRecord(store, req, 'error', '服务器错误', error.message || '服务器错误', error.stack || '');
     } catch (_) {}
-    const statusCode = error && error.message && /无效/.test(error.message) ? 400 : 500;
+    const statusCode = error && error.message
+      && /无效|不支持|校验|损坏|缺少|不一致/.test(error.message) ? 400 : 500;
     res.status(statusCode).json({ message: error.message || '服务器错误' });
   });
 

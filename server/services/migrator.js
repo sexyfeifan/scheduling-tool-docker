@@ -100,6 +100,13 @@ function runSqliteMigrations(db) {
   }
 }
 
+function getPendingSqliteMigrations(db) {
+  const table = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'").get();
+  if (!table) return [...SQLITE_MIGRATIONS];
+  const applied = new Set(db.prepare('SELECT version FROM schema_migrations').all().map(row => row.version));
+  return SQLITE_MIGRATIONS.filter(migration => !applied.has(migration.version));
+}
+
 function getCurrentVersion(data) {
   if (!data || typeof data !== 'object') return 1;
   return Number(data.schemaVersion) || 1;
@@ -135,6 +142,7 @@ module.exports = {
   SQLITE_MIGRATIONS,
   LATEST_VERSION,
   getCurrentVersion,
+  getPendingSqliteMigrations,
   migrate,
   needsMigration,
   runSqliteMigrations

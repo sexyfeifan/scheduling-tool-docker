@@ -1,9 +1,9 @@
 const fs = require('fs').promises;
 const path = require('path');
 
-const { APP_VERSION } = require('../config');
+const { APP_CREATE_DATE, APP_VERSION, BUILD_DATE } = require('../config');
 const logger = require('../logger');
-const { normalizeBackupPayload } = require('../utils/normalize');
+const { createBackupDocument, inspectBackupDocument } = require('./backupFormat');
 
 function isSafeBackupSegment(value) {
   return typeof value === 'string' && /^[a-zA-Z0-9._-]+$/.test(value);
@@ -43,8 +43,8 @@ function createBackupService(store) {
           let projectsCount = 0;
 
           try {
-            const payload = normalizeBackupPayload(JSON.parse(await fs.readFile(filePath, 'utf8')));
-            projectsCount = payload.schedules.reduce((sum, schedule) => sum + schedule.projects.length, 0);
+            const inspected = inspectBackupDocument(JSON.parse(await fs.readFile(filePath, 'utf8')));
+            projectsCount = inspected.summary.projectsCount;
           } catch (error) {
             projectsCount = 0;
           }
@@ -70,13 +70,8 @@ function createBackupService(store) {
     const backupFile = path.join(targetDir, 'backup.json');
 
     await fs.mkdir(targetDir, { recursive: true });
-    await fs.writeFile(backupFile, JSON.stringify({
-      settings: snapshot.settings,
-      schedules: snapshot.schedules,
-      version: snapshot.version,
-      backupDate: new Date().toISOString(),
-      appVersion: APP_VERSION
-    }, null, 2), 'utf8');
+    const document = createBackupDocument(snapshot, { reason: 'scheduled-or-manual' });
+    await fs.writeFile(backupFile, JSON.stringify(document, null, 2), 'utf8');
 
     // 自动清理：保留最近 20 份备份
     await autoCleanupBackups(20);
@@ -128,18 +123,30 @@ function createBackupService(store) {
   async function restoreBackup(backupPath) {
     await store.ensureBootstrapFiles();
     const backupFile = await resolveBackupFile(backupPath);
-    const payload = normalizeBackupPayload(JSON.parse(await fs.readFile(backupFile, 'utf8')));
+    const rawBackup = JSON.parse(await fs.readFile(backupFile, 'utf8'));
+    return restorePayload(rawBackup, { source: backupPath });
+  }
+
+  async function inspectBackupPath(backupPath) {
+    const backupFile = await resolveBackupFile(backupPath);
+    return inspectBackupDocument(JSON.parse(await fs.readFile(backupFile, 'utf8')));
+  }
+
+  function exportBackupDocument(reason = 'download') {
+    return createBackupDocument(store.createSnapshot(), { reason });
+  }
+
+  async function restorePayload(rawBackup, options = {}) {
+    await store.ensureBootstrapFiles();
+    const inspected = inspectBackupDocument(rawBackup);
+    const { payload } = inspected;
 
     // 先创建恢复前快照
     const snapshotDir = path.join(store.backupDir, createBackupFolderName('before_restore'));
     await fs.mkdir(snapshotDir, { recursive: true });
     await fs.writeFile(
       path.join(snapshotDir, 'backup.json'),
-      JSON.stringify({
-        ...(await store.createSnapshot()),
-        backupDate: new Date().toISOString(),
-        appVersion: APP_VERSION
-      }, null, 2),
+      JSON.stringify(createBackupDocument(store.createSnapshot(), { reason: 'before-restore' }), null, 2),
       'utf8'
     );
 
@@ -148,7 +155,21 @@ function createBackupService(store) {
     const restoreTransaction = db.transaction(() => {
       store.writeSettings(payload.settings);
       store.writeSchedules(payload.schedules);
-      store.writeVersion(payload.version);
+      store.replaceHistory(payload.history);
+      store.writeVersion({
+        version: APP_VERSION,
+        createDate: APP_CREATE_DATE,
+        buildDate: BUILD_DATE
+      });
+
+      const verified = store.createSnapshot();
+      const actualProjects = verified.schedules.reduce((sum, schedule) => sum + schedule.projects.length, 0);
+      if (verified.schedules.length !== inspected.summary.schedulesCount
+        || actualProjects !== inspected.summary.projectsCount
+        || verified.settings.projectTemplates.length !== inspected.summary.templatesCount
+        || verified.history.length !== inspected.summary.historyCount) {
+        throw new Error('恢复后数据校验失败');
+      }
     });
 
     try {
@@ -157,6 +178,11 @@ function createBackupService(store) {
       // 事务会自动回滚
       throw new Error(`恢复备份失败: ${error.message}`);
     }
+
+    return {
+      ...inspected,
+      source: options.source || 'uploaded-backup'
+    };
   }
 
   async function deleteBackup(backupPath) {
@@ -174,9 +200,12 @@ function createBackupService(store) {
 
   return {
     createBackup,
+    exportBackupDocument,
+    inspectBackupPath,
     listBackups,
     resolveBackupFile,
     restoreBackup,
+    restorePayload,
     deleteBackup
   };
 }

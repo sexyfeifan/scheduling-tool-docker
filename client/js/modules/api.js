@@ -126,7 +126,21 @@ export function createApiClient({
         }),
         restoreBackup: (backupPath) => request('/restore', {
             method: 'POST',
+            admin: true,
             body: JSON.stringify({ backupPath })
+        }),
+        inspectBackup: (backup) => request('/backups/inspect', {
+            method: 'POST',
+            admin: true,
+            body: JSON.stringify({ backup })
+        }),
+        importBackup: (backup) => request('/backups/import', {
+            method: 'POST',
+            admin: true,
+            body: JSON.stringify({ backup })
+        }),
+        exportBackupDocument: () => request('/backups/export', {
+            admin: true
         }),
         getAccessSettings: () => request('/settings/access', {
             admin: true

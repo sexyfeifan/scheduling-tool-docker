@@ -107,6 +107,32 @@ function normalizeProject(project) {
     base.customFields = customFields;
   }
 
+  // 旧版本或扩展版本中的未知字段不能在升级/恢复时静默丢失。
+  // 将其收拢到 legacyFields，待后续版本识别后仍可完整还原。
+  if (project && typeof project === 'object' && !Array.isArray(project)) {
+    const knownKeys = new Set([
+      'name', 'location', 'director', 'photographer', 'production', 'rd',
+      'operational', 'audio', 'business', 'type', 'startTime', 'laodao',
+      'isAdvertiser', 'advertiserNo', 'status', 'platforms', 'orientations',
+      'customFields', 'legacyFields'
+    ]);
+    const legacyFields = project.legacyFields && typeof project.legacyFields === 'object'
+      && !Array.isArray(project.legacyFields)
+      ? { ...project.legacyFields }
+      : {};
+
+    for (const [key, value] of Object.entries(project)) {
+      if (knownKeys.has(key) || ['__proto__', 'constructor', 'prototype'].includes(key)) continue;
+      try {
+        legacyFields[key] = JSON.parse(JSON.stringify(value));
+      } catch (_) {
+        // 无法序列化的运行时值本来就不能存在于 JSON 备份中，安全忽略。
+      }
+    }
+
+    if (Object.keys(legacyFields).length > 0) base.legacyFields = legacyFields;
+  }
+
   return base;
 }
 

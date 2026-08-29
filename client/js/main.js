@@ -557,20 +557,21 @@ function closeBackupPreviewModal() {
 
 async function openBackupPreview(backupPath) {
     const backupPayload = await backupAPI.fetchBackupPayload(backupPath);
-    const schedules = Array.isArray(backupPayload.schedules)
-        ? backupPayload.schedules
-        : Object.entries(backupPayload.schedules || {}).map(([date, projects]) => ({ date, projects }));
+    const source = backupPayload.data || backupPayload;
+    const schedules = Array.isArray(source.schedules)
+        ? source.schedules
+        : Object.entries(source.schedules || {}).map(([date, projects]) => ({ date, projects }));
     const projectCount = schedules.reduce((sum, item) => sum + (item.projects || []).length, 0);
     const dateRange = schedules.length > 0
         ? `${schedules[0].date} 至 ${schedules[schedules.length - 1].date}`
         : '无排期数据';
 
     backupPreviewBody.innerHTML = `
-        <p><strong>备份时间：</strong>${backupPayload.backupDate || backupPayload.exportDate || '未知'}</p>
+        <p><strong>备份时间：</strong>${backupPayload.createdAt || backupPayload.backupDate || backupPayload.exportDate || '未知'}</p>
         <p><strong>排期日期数：</strong>${schedules.length}</p>
         <p><strong>项目总数：</strong>${projectCount}</p>
         <p><strong>日期范围：</strong>${dateRange}</p>
-        <p><strong>模板数量：</strong>${(backupPayload.settings && backupPayload.settings.projectTemplates ? backupPayload.settings.projectTemplates.length : 0)}</p>
+        <p><strong>模板数量：</strong>${(source.settings && source.settings.projectTemplates ? source.settings.projectTemplates.length : 0)}</p>
         <p class="backup-preview-warning">恢复会覆盖当前排期与设置，系统会先自动生成一份恢复前快照。</p>
     `;
     pendingRestorePath = backupPath;
@@ -4831,19 +4832,7 @@ function openImageInNewTab() {
 // 导出所有数据
 async function exportAllData() {
     try {
-        // 获取当前设置
-        const settings = await settingAPI.getSettings();
-        
-        // 获取所有排期数据
-        const schedules = await scheduleAPI.getSchedules();
-        
-        // 构造导出数据对象
-        const exportData = {
-            settings: settings,
-            schedules: schedules,
-            exportDate: new Date().toISOString(),
-            version: '2.54'
-        };
+        const exportData = await apiClient.exportBackupDocument();
         
         // 创建Blob对象
         const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
@@ -4915,40 +4904,20 @@ async function handleImportFile(event) {
                 // 解析JSON数据
                 const importData = JSON.parse(e.target.result);
                 
-                // 确认是否导入
-                const confirmImport = confirm(`确定要导入以下数据吗？
+                const inspection = await apiClient.inspectBackup(importData);
+                const confirmImport = confirm(`确定要恢复以下备份吗？
 
-备份日期: ${importData.exportDate || '未知'}
-版本: ${importData.version || '未知'}
+备份日期: ${inspection.createdAt || '未知'}
+来源版本: ${inspection.sourceAppVersion || '旧版'}
+排期日期: ${inspection.summary.schedulesCount}
+项目数量: ${inspection.summary.projectsCount}
+模板数量: ${inspection.summary.templatesCount}
 
-注意：这将覆盖当前的所有设置和排期数据！`);
+系统会先自动备份当前数据；恢复失败会自动回滚。`);
                 if (!confirmImport) return;
 
                 const beforeState = cloneScheduleState();
-                const importedSchedules = normalizeImportedSchedules(importData.schedules);
-                
-                // 保存设置
-                await settingAPI.saveSettings(importData.settings || {});
-                
-                // 先清理当前排期，再写入备份，确保导入结果是完整恢复而不是叠加
-                const existingSchedules = await scheduleAPI.getSchedules();
-                for (const date of Object.keys(existingSchedules)) {
-                    try {
-                        await scheduleAPI.deleteSchedule(date);
-                    } catch (error) {
-                        if (!/404|未找到/.test(error.message || '')) {
-                            throw error;
-                        }
-                    }
-                }
-
-                // 保存排期数据
-                for (const [date, projects] of Object.entries(importedSchedules)) {
-                    await scheduleAPI.saveSchedule({
-                        date,
-                        projects
-                    });
-                }
+                await apiClient.importBackup(importData);
                 
                 // 重新加载数据
                 await loadScheduleData();

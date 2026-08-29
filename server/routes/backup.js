@@ -22,7 +22,7 @@ function createBackupRouter({ backupPassword, backupService, requireAdminPasswor
     res.json({ valid });
   });
 
-  router.post('/backup', requireEditAccess, asyncHandler(async (req, res) => {
+  router.post('/backup', requireAdminPassword, asyncHandler(async (req, res) => {
     const result = await backupService.createBackup();
     res.json({
       message: '备份成功',
@@ -35,23 +35,53 @@ function createBackupRouter({ backupPassword, backupService, requireAdminPasswor
     res.json(await backupService.listBackups());
   }));
 
-  router.post('/restore', requireEditAccess, asyncHandler(async (req, res) => {
+  router.post('/restore', requireAdminPassword, asyncHandler(async (req, res) => {
     if (!req.body || !req.body.backupPath) {
       return res.status(400).json({ message: '请选择要恢复的备份' });
     }
 
-    await backupService.restoreBackup(req.body.backupPath);
+    const restored = await backupService.restoreBackup(req.body.backupPath);
     sendUpdateToClients({ type: 'restoreComplete' });
-    res.json({ message: '恢复成功' });
+    res.json({ message: '恢复成功', summary: restored.summary, warnings: restored.warnings });
   }));
 
-  router.delete('/backups', requireEditAccess, asyncHandler(async (req, res) => {
+  router.delete('/backups', requireAdminPassword, asyncHandler(async (req, res) => {
     if (!req.body || !req.body.backupPath) {
       return res.status(400).json({ message: '请指定要删除的备份' });
     }
 
     await backupService.deleteBackup(req.body.backupPath);
     res.json({ message: '备份已删除', backups: (await backupService.listBackups()).slice(0, 20) });
+  }));
+
+  router.get('/backups/export', requireAdminPassword, (req, res) => {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename=scheduling-tool-backup.json');
+    res.json(backupService.exportBackupDocument('download'));
+  });
+
+  router.post('/backups/inspect', requireAdminPassword, asyncHandler(async (req, res) => {
+    if (!req.body || !req.body.backup) {
+      return res.status(400).json({ message: '缺少备份数据' });
+    }
+    const inspected = require('../services/backupFormat').inspectBackupDocument(req.body.backup);
+    res.json({
+      backupFormatVersion: inspected.backupFormatVersion,
+      createdAt: inspected.createdAt,
+      dataSchemaVersion: inspected.dataSchemaVersion,
+      sourceAppVersion: inspected.sourceAppVersion,
+      summary: inspected.summary,
+      warnings: inspected.warnings
+    });
+  }));
+
+  router.post('/backups/import', requireAdminPassword, asyncHandler(async (req, res) => {
+    if (!req.body || !req.body.backup) {
+      return res.status(400).json({ message: '缺少备份数据' });
+    }
+    const restored = await backupService.restorePayload(req.body.backup);
+    sendUpdateToClients({ type: 'restoreComplete' });
+    res.json({ message: '导入并恢复成功', summary: restored.summary, warnings: restored.warnings });
   }));
 
   router.get('/backups/:folder/:file', requireAdminPassword, asyncHandler(async (req, res) => {

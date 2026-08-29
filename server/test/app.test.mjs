@@ -13,18 +13,23 @@ async function createTempApp() {
   const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'scheduling-tool-'));
   const dataDir = path.join(rootDir, 'data');
   const backupDir = path.join(rootDir, 'backups');
-  const { app, store } = createApp({
+  const { app, store, stop } = createApp({
     backupPassword: 'admin-test',
     dataDir,
     backupDir
   });
 
   await store.ensureBootstrapFiles();
-  return { app, dataDir, rootDir };
+  return { app, dataDir, rootDir, stop };
 }
 
-async function cleanup(rootDir) {
-  await fs.rm(rootDir, { recursive: true, force: true });
+async function cleanup(target) {
+  if (typeof target === 'string') {
+    await fs.rm(target, { recursive: true, force: true });
+    return;
+  }
+  target.stop();
+  await fs.rm(target.rootDir, { recursive: true, force: true });
 }
 
 const cleanupTargets = [];
@@ -36,7 +41,7 @@ afterEach(async () => {
 describe('Scheduling Tool API', () => {
   it('returns health information', async () => {
     const ctx = await createTempApp();
-    cleanupTargets.push(ctx.rootDir);
+    cleanupTargets.push(ctx);
 
     const response = await request(ctx.app).get('/api/health');
 
@@ -48,7 +53,7 @@ describe('Scheduling Tool API', () => {
 
   it('handles legacy-format data gracefully via API', async () => {
     const ctx = await createTempApp();
-    cleanupTargets.push(ctx.rootDir);
+    cleanupTargets.push(ctx);
 
     // Write legacy format data directly (simulates old version)
     await fs.writeFile(path.join(ctx.dataDir, 'schedules.json'), JSON.stringify([
@@ -71,7 +76,7 @@ describe('Scheduling Tool API', () => {
 
   it('creates backups and restores data from them', async () => {
     const ctx = await createTempApp();
-    cleanupTargets.push(ctx.rootDir);
+    cleanupTargets.push(ctx);
 
     await request(ctx.app)
       .post('/api/settings')
@@ -88,6 +93,7 @@ describe('Scheduling Tool API', () => {
 
     const backupResponse = await request(ctx.app)
       .post('/api/backup')
+      .set('x-admin-password', 'admin-test')
       .expect(200);
 
     await request(ctx.app)
@@ -101,6 +107,7 @@ describe('Scheduling Tool API', () => {
 
     await request(ctx.app)
       .post('/api/restore')
+      .set('x-admin-password', 'admin-test')
       .send({ backupPath: backupResponse.body.backupPath })
       .expect(200);
 
@@ -358,7 +365,10 @@ describe('Scheduling Tool API', () => {
     const ctx = await createTempApp();
     cleanupTargets.push(ctx.rootDir);
 
-    await request(ctx.app).post('/api/backup').expect(200);
+    await request(ctx.app)
+      .post('/api/backup')
+      .set('x-admin-password', 'admin-test')
+      .expect(200);
 
     const res = await request(ctx.app)
       .get('/api/backups')
@@ -444,5 +454,104 @@ describe('Scheduling Tool API', () => {
     await request(ctx.app).get('/readonly-board').expect(403);
     await request(ctx.app).get('/readonly-board?token=share-secret').expect(200);
     await request(ctx.app).get('/canbox').expect(404);
+  });
+
+  it('exports a checksummed backup with settings, schedules and history', async () => {
+    const ctx = await createTempApp();
+    cleanupTargets.push(ctx);
+
+    await request(ctx.app)
+      .post('/api/schedules')
+      .send({
+        date: '2026-08-30',
+        projects: [{ name: '完整备份项目', type: '视频', oldExtension: { code: 351 } }]
+      })
+      .expect(200);
+
+    await request(ctx.app).get('/api/backups/export').expect(401);
+    const exported = await request(ctx.app)
+      .get('/api/backups/export')
+      .set('x-admin-password', 'admin-test')
+      .expect(200);
+
+    expect(exported.body.format).toBe('scheduling-tool-backup');
+    expect(exported.body.backupFormatVersion).toBeGreaterThanOrEqual(2);
+    expect(exported.body.manifest.schedulesCount).toBe(1);
+    expect(exported.body.manifest.projectsCount).toBe(1);
+    expect(exported.body.manifest.historyCount).toBeGreaterThan(0);
+    expect(exported.body.manifest.sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(exported.body.data.schedules[0].projects[0].legacyFields.oldExtension).toEqual({ code: 351 });
+  });
+
+  it('rejects tampered or future backups without changing existing data', async () => {
+    const ctx = await createTempApp();
+    cleanupTargets.push(ctx);
+
+    await request(ctx.app)
+      .post('/api/schedules')
+      .send({ date: '2026-08-31', projects: [{ name: '不能丢失的项目', type: '平面' }] })
+      .expect(200);
+    const exported = await request(ctx.app)
+      .get('/api/backups/export')
+      .set('x-admin-password', 'admin-test')
+      .expect(200);
+
+    const tampered = JSON.parse(JSON.stringify(exported.body));
+    tampered.data.schedules[0].projects[0].name = '篡改内容';
+    await request(ctx.app)
+      .post('/api/backups/import')
+      .set('x-admin-password', 'admin-test')
+      .send({ backup: tampered })
+      .expect(400);
+
+    const future = JSON.parse(JSON.stringify(exported.body));
+    future.backupFormatVersion = 999;
+    await request(ctx.app)
+      .post('/api/backups/inspect')
+      .set('x-admin-password', 'admin-test')
+      .send({ backup: future })
+      .expect(400);
+
+    const schedules = await request(ctx.app).get('/api/schedules').expect(200);
+    expect(schedules.body['2026-08-31'][0].name).toBe('不能丢失的项目');
+  });
+
+  it('imports legacy backups atomically and preserves legacy project fields', async () => {
+    const ctx = await createTempApp();
+    cleanupTargets.push(ctx);
+
+    const legacyBackup = {
+      version: '2.54',
+      exportDate: '2026-06-01T00:00:00.000Z',
+      settings: [{ commonLocations: ['旧影棚'] }],
+      schedules: {
+        '2026-06-02': [{
+          name: '老版本项目',
+          location: '旧影棚',
+          type: '视频',
+          retiredPluginData: { enabled: true }
+        }]
+      }
+    };
+
+    const inspected = await request(ctx.app)
+      .post('/api/backups/inspect')
+      .set('x-admin-password', 'admin-test')
+      .send({ backup: legacyBackup })
+      .expect(200);
+    expect(inspected.body.backupFormatVersion).toBe(0);
+    expect(inspected.body.warnings[0]).toContain('旧版备份');
+
+    await request(ctx.app)
+      .post('/api/backups/import')
+      .set('x-admin-password', 'admin-test')
+      .send({ backup: legacyBackup })
+      .expect(200);
+
+    const schedules = await request(ctx.app).get('/api/schedules').expect(200);
+    const settings = await request(ctx.app).get('/api/settings').expect(200);
+    expect(schedules.body['2026-06-02'][0].name).toBe('老版本项目');
+    expect(schedules.body['2026-06-02'][0].legacyFields.retiredPluginData).toEqual({ enabled: true });
+    expect(settings.body.commonLocations).toEqual(['旧影棚']);
   });
 });

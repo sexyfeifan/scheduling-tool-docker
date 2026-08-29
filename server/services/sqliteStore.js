@@ -10,7 +10,7 @@ const {
   normalizeSettingsPayload,
   normalizeVersionData
 } = require('../utils/normalize');
-const { migrate, needsMigration, runSqliteMigrations } = require('./migrator');
+const { getPendingSqliteMigrations, migrate, needsMigration, runSqliteMigrations } = require('./migrator');
 
 function createSqliteStore(options = {}) {
   const dataDir = options.dataDir || DATA_DIR;
@@ -45,6 +45,7 @@ function createSqliteStore(options = {}) {
     }
 
     // Lazy-require so the module loads even when better-sqlite3 isn't installed yet
+    const databaseExisted = fsNative.existsSync(dbPath);
     const Database = require('better-sqlite3');
     db = new Database(dbPath);
 
@@ -82,6 +83,21 @@ function createSqliteStore(options = {}) {
         after_json  TEXT
       );
     `);
+
+    // 任何既有数据库迁移前都先生成一致性快照。
+    const pendingMigrations = databaseExisted ? getPendingSqliteMigrations(db) : [];
+    if (pendingMigrations.length > 0) {
+      db.pragma('wal_checkpoint(TRUNCATE)');
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const migrationDir = path.join(backupDir, `before_migration_${stamp}`);
+      await fs.mkdir(migrationDir, { recursive: true });
+      await fs.copyFile(dbPath, path.join(migrationDir, 'app.db'));
+      await fs.writeFile(path.join(migrationDir, 'manifest.json'), JSON.stringify({
+        createdAt: new Date().toISOString(),
+        database: 'app.db',
+        pendingMigrations: pendingMigrations.map(item => item.version)
+      }, null, 2), 'utf8');
+    }
 
     // Run SQLite schema migrations
     runSqliteMigrations(db);
@@ -320,16 +336,47 @@ function createSqliteStore(options = {}) {
     return rows;
   }
 
-  function createSnapshot() {
-    return {
+  function readAllHistory() {
+    return getDb().prepare('SELECT * FROM history ORDER BY id ASC').all();
+  }
+
+  function replaceHistory(records = []) {
+    const insert = getDb().prepare(
+      'INSERT INTO history (id, ts, action, date, detail, before_json, after_json, category, ip, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    );
+    const transaction = getDb().transaction(() => {
+      getDb().prepare('DELETE FROM history').run();
+      for (const record of records) {
+        if (!record || typeof record !== 'object' || !record.ts || !record.action) continue;
+        insert.run(
+          Number.isInteger(record.id) ? record.id : null,
+          String(record.ts),
+          String(record.action),
+          record.date || null,
+          record.detail || null,
+          record.before_json || null,
+          record.after_json || null,
+          record.category || 'system',
+          record.ip || null,
+          record.user_agent || null
+        );
+      }
+    });
+    transaction();
+  }
+
+  function createSnapshot({ includeHistory = true } = {}) {
+    const snapshot = {
       settings: readSettings(),
       schedules: readSchedules(),
       version: readVersion()
     };
+    if (includeHistory) snapshot.history = readAllHistory();
+    return snapshot;
   }
 
   function getHealthStatus() {
-    const snapshot = createSnapshot();
+    const snapshot = createSnapshot({ includeHistory: false });
     return {
       dataDir,
       backupDir,
@@ -368,6 +415,8 @@ function createSqliteStore(options = {}) {
     appendHistory,
     clearHistory,
     readHistory,
+    readAllHistory,
+    replaceHistory,
     createSnapshot,
     writeJsonWithBackup
   };
