@@ -9,7 +9,7 @@
 - 稳定标签：版本号标签与 `latest`
 
 ```bash
-docker pull sexyfeifan/scheduling-tool:3.61
+docker pull sexyfeifan/scheduling-tool:3.62
 ```
 
 ## Docker Compose
@@ -17,8 +17,9 @@ docker pull sexyfeifan/scheduling-tool:3.61
 ```yaml
 services:
   scheduling-tool:
-    image: sexyfeifan/scheduling-tool:3.61
+    image: sexyfeifan/scheduling-tool:3.62
     container_name: scheduling-tool
+    user: "0:0"
     ports:
       - "3000:3000"
     volumes:
@@ -43,6 +44,9 @@ BACKUP_PASSWORD=replace-with-a-strong-admin-password
 ```
 
 然后运行 `mkdir -p data backups && docker compose up -d`，访问 `http://localhost:3000`。
+
+v3.62 明确使用 `root (0:0)` 运行，以直接兼容旧版本创建的挂载目录。请仅挂载
+`data/` 和 `backups/` 等应用必需目录，不要向容器暴露宿主机敏感路径。
 
 ## 升级与恢复
 

@@ -1,7 +1,7 @@
 # 罐头场通告排期系统 — API 文档
 
-> 版本：v3.61 | Base URL: `/api`
-> 更新日期：2026-08-29
+> 版本：v3.62 | Base URL: `/api`
+> 更新日期：2026-08-30
 
 ---
 
@@ -44,7 +44,7 @@
 ```json
 {
   "status": "ok",
-  "version": "3.61",
+  "version": "3.62",
   "uptimeSeconds": 3600,
   "startedAt": "2026-08-29T10:00:00.000Z"
 }
@@ -59,7 +59,7 @@
 ```json
 {
   "status": "ready",
-  "version": "3.61",
+  "version": "3.62",
   "checks": {
     "database": "ok",
     "dataStorage": "ok",
@@ -79,7 +79,7 @@
 **响应：**
 ```json
 {
-  "version": "3.61",
+  "version": "3.62",
   "createDate": "2026-01-01",
   "buildDate": "2026-06-20"
 }

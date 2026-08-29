@@ -31,7 +31,6 @@ LABEL org.opencontainers.image.title="Scheduling Tool" \
       org.opencontainers.image.licenses="MIT"
 
 RUN apk upgrade --no-cache && \
-    addgroup -S appgroup && adduser -S appuser -G appgroup && \
     rm -rf /usr/local/lib/node_modules/npm \
            /usr/local/bin/npm \
            /usr/local/bin/npx
@@ -55,11 +54,11 @@ COPY version.json ../version.json
 # 复制前端静态文件
 COPY --from=frontend /client/ ../client/
 
-# 创建数据目录和备份目录
-RUN mkdir -p ../data ../data/.tmp ../backups && \
-    chown -R appuser:appgroup /app
+# 创建数据目录和备份目录。为兼容旧版本以 root 创建的宿主机挂载目录，
+# v3.62 恢复使用 root 运行；生产部署仍应限制容器 capabilities 与宿主机目录范围。
+RUN mkdir -p ../data ../data/.tmp ../backups
 
-USER appuser
+USER root
 
 EXPOSE 3000
 

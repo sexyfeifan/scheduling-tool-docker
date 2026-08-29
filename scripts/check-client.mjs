@@ -56,7 +56,7 @@ const requiredUiMarkers = [
   ['id="mobile-bar-more"', '移动端更多入口']
 ];
 for (const [marker, label] of requiredUiMarkers) {
-  if (!indexHtml.includes(marker)) failures.push(`v3.61 UI 缺少${label}`);
+  if (!indexHtml.includes(marker)) failures.push(`v3.62 UI 缺少${label}`);
 }
 if (!entryStyles.includes("@import url('product-ui.css')")) {
   failures.push('主样式入口未加载 product-ui.css');
