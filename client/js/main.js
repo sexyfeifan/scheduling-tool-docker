@@ -96,6 +96,7 @@ const searchProjectsInput = document.getElementById('search-projects');
 const filterTypeSelect = document.getElementById('filter-type');
 const clearFiltersBtn = document.getElementById('clear-filters');
 const healthBadge = document.getElementById('health-badge');
+const apiReadonlyBadge = document.getElementById('api-readonly-badge');
 const adminBtn = document.getElementById('admin-btn');
 const heatmapBtn = document.getElementById('heatmap-btn');
 
@@ -269,6 +270,10 @@ async function withEditAccess(task) {
         if (isAuthError(error) && await promptForEditPassword()) {
             return task();
         }
+        if (error && error.code === 'API_READ_ONLY') {
+            // 不隐藏页面功能；真正写入被拒绝时，直接提供可见的管理员恢复入口。
+            showAdminModal();
+        }
         throw error;
     }
 }
@@ -285,13 +290,16 @@ const scheduleAPI = {
 };
 
 function isScheduleWriteLocked() {
-    return IS_READONLY || (apiReadOnly && !adminPassword);
+    return IS_READONLY;
 }
 
 function syncApiReadOnlyState(value) {
     apiReadOnly = Boolean(value);
     const writeLocked = isScheduleWriteLocked();
-    document.body.classList.toggle('api-readonly', writeLocked && !IS_READONLY);
+    document.body.classList.toggle('api-readonly', apiReadOnly && !IS_READONLY);
+    if (apiReadonlyBadge) {
+        apiReadonlyBadge.hidden = !apiReadOnly || IS_READONLY;
+    }
     if (addProjectBtn) {
         addProjectBtn.disabled = writeLocked;
         addProjectBtn.title = writeLocked ? getScheduleWriteLockMessage() : '新增项目';
@@ -1011,7 +1019,7 @@ function initSVGIcons() {
         'paste-recognition': { icon: 'paste', text: ' 粘贴' },
         'heatmap-btn': { icon: 'heatmap', text: ' 热力图' },
         'webhook-btn': { icon: 'webhook', text: ' 推送' },
-        'admin-btn': { icon: 'admin', text: ' 管理' },
+        'admin-btn': { icon: 'admin', text: ' 设置' },
         'conflict-btn': { icon: 'conflict', text: ' 预警' }
     };
     
@@ -1598,7 +1606,10 @@ function setupEventListeners() {
 
     // 管理员设置按钮
     if (adminBtn) {
-        adminBtn.addEventListener('click', showAdminModal);
+        adminBtn.addEventListener('click', () => showAdminModal());
+    }
+    if (apiReadonlyBadge) {
+        apiReadonlyBadge.addEventListener('click', () => showAdminModal());
     }
 
     // 热力图按钮
@@ -5086,8 +5097,8 @@ function showCopyModal(dateStr, projectIndex) {
             return;
         }
         
+        const beforeState = cloneScheduleState();
         try {
-            const beforeState = cloneScheduleState();
             const project = scheduleData[copyProjectData.date][copyProjectData.index];
             
             for (const option of selectedOptions) {
@@ -5118,6 +5129,8 @@ function showCopyModal(dateStr, projectIndex) {
             showToast(`成功复制到 ${selectedOptions.length} 个日期`, 'success');
         } catch (error) {
             console.error('复制项目时出错:', error);
+            scheduleData = beforeState;
+            renderSchedule();
             showToast(error.message || '复制项目时出错，请重试', 'error');
         }
         

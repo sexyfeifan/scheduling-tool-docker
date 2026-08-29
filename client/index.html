@@ -57,6 +57,7 @@
                     <p class="header-subtitle">排期、人员与通告统一工作台</p>
                 </div>
                 <div class="header-primary-actions" aria-label="主要操作">
+                    <button id="admin-btn" class="btn secondary icon-btn" title="设置与管理">⚙ 设置</button>
                     <button id="add-project" class="btn primary icon-btn" title="新增项目">➕ 新增</button>
                 </div>
             </div>
@@ -86,7 +87,6 @@
                         <button id="undo-action" class="btn icon-btn" disabled title="撤销" data-tooltip="撤销上一步操作">↩ 撤销</button>
                         <button id="heatmap-btn" class="btn icon-btn" title="工作量热力图">🔥 热力图</button>
                         <button id="webhook-btn" class="btn icon-btn" title="Webhook 推送">📤 推送</button>
-                        <button id="admin-btn" class="btn icon-btn" title="管理">管理</button>
                     </div>
                 </details>
                 <div class="ac-datetime" id="ac-clock" aria-label="当前日期和时间">
@@ -107,7 +107,10 @@
 
         <!-- 健康状态 + 版本信息 -->
         <div class="system-status-strip">
-            <span id="health-badge" class="health-badge">系统检查中</span>
+            <div class="system-status-items">
+                <span id="health-badge" class="health-badge">系统检查中</span>
+                <button id="api-readonly-badge" class="api-readonly-badge" type="button" hidden>写入保护已开启 · 点击管理</button>
+            </div>
             <div class="version-info" id="version-info">
                 <span class="version-number">v—</span>
                 <span class="version-date">正在读取版本</span>
@@ -539,11 +542,11 @@
                             <label class="animal-switch" style="display:flex;align-items:center;gap:8px;cursor:pointer;">
                                 <input type="checkbox" id="api-readonly-toggle" class="switch-input">
                                 <span class="switch"><span class="handle"></span></span>
-                                <span class="animal-switch-label">API 只读模式</span>
+                                <span class="animal-switch-label">全局写入保护（维护模式）</span>
                             </label>
                             <p class="hint-text" style="margin-top:6px;margin-bottom:0;">
-                                <strong>开启（推荐）</strong>：所有 API 仅允许读取（GET），POST/PUT/DELETE 请求会被拒绝返回 403，防止公开的 API 地址被恶意调用破坏数据。<br>
-                                <strong>关闭</strong>：允许写入操作，需要配合编辑密码或管理员密码使用。
+                                <strong>开启</strong>：页面与外部 API 的所有写入都会被拒绝，适合维护、迁移或紧急保护期间临时使用。<br>
+                                <strong>日常使用请关闭</strong>：需要限制他人编辑时，请在“访问控制”中启用编辑密码。
                             </p>
                         </div>
                         <div class="form-group" style="margin-top:12px;">

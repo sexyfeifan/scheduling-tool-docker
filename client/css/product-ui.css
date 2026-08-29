@@ -1,5 +1,5 @@
 /* ========================================
- * product-ui.css — v3.64 产品化界面层
+ * product-ui.css — v3.65 产品化界面层
  * 保留既有配色，只统一信息层级、间距与响应式行为。
  * 作为最终样式层加载，逐步收敛早期版本的重复规则。
  * ======================================== */
@@ -175,6 +175,30 @@ summary:focus-visible,
     min-height: 42px;
     padding: 0 4px;
     margin-bottom: 8px;
+}
+
+.system-status-items {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.api-readonly-badge {
+    min-height: 30px;
+    padding: 5px 10px;
+    border: 1px solid rgba(219, 169, 14, 0.36);
+    border-radius: 999px;
+    background: rgba(255, 196, 52, 0.14);
+    color: #8a6410;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.api-readonly-badge:hover {
+    background: rgba(255, 196, 52, 0.23);
 }
 
 .system-status-strip .health-badge {
@@ -382,8 +406,7 @@ summary:focus-visible,
     transform: none;
 }
 
-body.readonly .card-more,
-body.api-readonly .card-more {
+body.readonly .card-more {
     display: none !important;
 }
 
