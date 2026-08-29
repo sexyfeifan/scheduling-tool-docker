@@ -28,7 +28,22 @@ const DATA_DIR = resolveStorageDir('DATA_DIR', 'data');
 const BACKUP_DIR = resolveStorageDir('BACKUP_DIR', 'backups');
 const CLIENT_DIR = path.resolve(__dirname, '..', 'client');
 const PORT = Number(process.env.PORT || 3000);
-const BACKUP_PASSWORD = process.env.BACKUP_PASSWORD || 'sexyfeifan';
+const BACKUP_PASSWORD = process.env.BACKUP_PASSWORD || '';
+const CORS_ORIGINS = String(process.env.CORS_ORIGINS || '')
+  .split(',')
+  .map(origin => origin.trim())
+  .filter(Boolean);
+const TRUST_PROXY = process.env.TRUST_PROXY || '';
+
+function validateRuntimeConfig(options = {}) {
+  const adminPassword = String(options.backupPassword !== undefined ? options.backupPassword : BACKUP_PASSWORD);
+  if (!adminPassword) {
+    throw new Error('必须通过 BACKUP_PASSWORD 设置管理员密码，服务拒绝使用公开默认密码启动');
+  }
+  if (adminPassword.length < 12) {
+    throw new Error('BACKUP_PASSWORD 至少需要 12 个字符');
+  }
+}
 
 module.exports = {
   APP_VERSION,
@@ -36,8 +51,11 @@ module.exports = {
   BUILD_DATE,
   BACKUP_DIR,
   BACKUP_PASSWORD,
+  CORS_ORIGINS,
   CLIENT_DIR,
   DATA_DIR,
   PORT,
-  SCHEMA_VERSION
+  SCHEMA_VERSION,
+  TRUST_PROXY,
+  validateRuntimeConfig
 };

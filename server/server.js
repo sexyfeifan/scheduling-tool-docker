@@ -1,10 +1,17 @@
 const dotenv = require('dotenv');
 dotenv.config();
 
-const { PORT, APP_VERSION } = require('./config');
+const { PORT, APP_VERSION, validateRuntimeConfig } = require('./config');
 const { createApp } = require('./app');
 const logger = require('./logger');
 const { addHistoryRecord } = require('./utils/historyHelper');
+
+try {
+  validateRuntimeConfig();
+} catch (error) {
+  logger.fatal(error, '运行配置不安全，服务器拒绝启动');
+  process.exit(1);
+}
 
 const { app, store } = createApp();
 

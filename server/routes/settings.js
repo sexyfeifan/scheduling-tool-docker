@@ -49,6 +49,9 @@ function createSettingsRouter({ baseUrlFromRequest, requireAdminPassword, requir
     });
 
     if (req.body && typeof req.body.editPassword === 'string') {
+      if (req.body.editPassword && req.body.editPassword.length < 8) {
+        return res.status(400).json({ message: '编辑密码至少需要 8 个字符' });
+      }
       access.editPasswordHash = req.body.editPassword
         ? hashPassword(req.body.editPassword)
         : '';

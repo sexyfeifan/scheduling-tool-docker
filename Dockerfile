@@ -31,6 +31,7 @@ WORKDIR /app
 ENV DATA_DIR=/app/data
 ENV BACKUP_DIR=/app/backups
 ENV TMPDIR=/app/data/.tmp
+ENV NODE_ENV=production
 
 # 从依赖阶段复制 node_modules
 COPY --from=deps /app/node_modules ./node_modules

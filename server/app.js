@@ -4,7 +4,7 @@ const path = require('path');
 const rateLimit = require('express-rate-limit');
 const cron = require('node-cron');
 
-const { BACKUP_PASSWORD, CLIENT_DIR } = require('./config');
+const { BACKUP_PASSWORD, CLIENT_DIR, CORS_ORIGINS, TRUST_PROXY } = require('./config');
 const logger = require('./logger');
 const pinoHttp = require('pino-http');
 const { securityHeaders } = require('./middleware/securityHeaders');
@@ -48,7 +48,11 @@ function createApp(options = {}) {
   const store = options.store || createSqliteStore(options);
   const backupService = createBackupService(store);
   const backupPassword = options.backupPassword || BACKUP_PASSWORD;
+  const corsOrigins = options.corsOrigins !== undefined ? options.corsOrigins : CORS_ORIGINS;
+  const trustProxy = options.trustProxy !== undefined ? options.trustProxy : TRUST_PROXY;
   let connectedClients = [];
+
+  if (trustProxy) app.set('trust proxy', trustProxy === 'true' ? 1 : trustProxy);
 
   // Helmet security headers
   const helmet = require('helmet');
@@ -71,10 +75,23 @@ function createApp(options = {}) {
   }));
 
   app.disable('x-powered-by');
-  app.use(cors({ origin: true }));
+  if (Array.isArray(corsOrigins) && corsOrigins.length > 0) {
+    app.use(cors({
+      origin(origin, callback) {
+        callback(null, !origin || corsOrigins.includes(origin));
+      },
+      allowedHeaders: ['Content-Type', 'x-admin-password', 'x-edit-password'],
+      methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
+    }));
+  }
   app.use(express.json({ limit: '20mb' }));
   app.use(securityHeaders);
-  app.use(pinoHttp({ logger, autoLogging: { ignore: (req) => req.url === '/events' } }));
+  app.use(pinoHttp({
+    logger,
+    serializers: { req: logger.requestSerializer },
+    wrapSerializers: false,
+    autoLogging: { ignore: (req) => req.url === '/events' }
+  }));
   app.use(csrfProtection);
 
   // HTTPS redirect hint for production

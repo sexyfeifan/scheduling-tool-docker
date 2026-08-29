@@ -6,8 +6,11 @@ import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import appModule from '../app.js';
+import configModule from '../config.js';
+import loggerModule from '../logger.js';
 
 const { createApp } = appModule;
+const { validateRuntimeConfig } = configModule;
 
 async function createTempApp() {
   const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'scheduling-tool-'));
@@ -654,5 +657,76 @@ describe('Scheduling Tool API', () => {
     expect(project.id).toMatch(/^project_/);
     const backupFolders = await fs.readdir(backupDir);
     expect(backupFolders.some(name => name.startsWith('before_migration_'))).toBe(true);
+  });
+
+  it('requires an explicitly configured strong administrator password at startup', () => {
+    expect(() => validateRuntimeConfig({ backupPassword: '' })).toThrow('必须通过 BACKUP_PASSWORD');
+    expect(() => validateRuntimeConfig({ backupPassword: 'too-short' })).toThrow('至少需要 12 个字符');
+    expect(() => validateRuntimeConfig({ backupPassword: 'strong-admin-password' })).not.toThrow();
+  });
+
+  it('keeps CORS disabled by default and allows only configured origins', async () => {
+    const ctx = await createTempApp();
+    cleanupTargets.push(ctx);
+    const defaultResponse = await request(ctx.app)
+      .get('/api/health')
+      .set('Origin', 'https://untrusted.example')
+      .expect(200);
+    expect(defaultResponse.headers['access-control-allow-origin']).toBeUndefined();
+
+    const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'scheduling-cors-'));
+    const configured = createApp({
+      backupPassword: 'admin-test',
+      corsOrigins: ['https://allowed.example'],
+      dataDir: path.join(rootDir, 'data'),
+      backupDir: path.join(rootDir, 'backups')
+    });
+    cleanupTargets.push({ rootDir, stop: configured.stop });
+    await configured.store.ensureBootstrapFiles();
+
+    const denied = await request(configured.app)
+      .get('/api/health')
+      .set('Origin', 'https://untrusted.example')
+      .expect(200);
+    expect(denied.headers['access-control-allow-origin']).toBeUndefined();
+    const allowed = await request(configured.app)
+      .get('/api/health')
+      .set('Origin', 'https://allowed.example')
+      .expect(200);
+    expect(allowed.headers['access-control-allow-origin']).toBe('https://allowed.example');
+  });
+
+  it('rejects weak edit passwords', async () => {
+    const ctx = await createTempApp();
+    cleanupTargets.push(ctx);
+
+    await request(ctx.app)
+      .post('/api/settings/access')
+      .set('x-admin-password', 'admin-test')
+      .send({ editPassword: 'short' })
+      .expect(400);
+  });
+
+  it('redacts credentials and share tokens from request logs', () => {
+    const sanitized = loggerModule.sanitizeRequest({
+      url: '/readonly?token=share-secret&view=week',
+      headers: {
+        'x-admin-password': 'admin-secret',
+        'x-edit-password': 'edit-secret',
+        authorization: 'Bearer secret',
+        cookie: 'session=secret',
+        accept: 'application/json'
+      },
+      query: { token: 'share-secret', view: 'week' }
+    });
+
+    expect(sanitized.url).toBe('/readonly?token=%5BREDACTED%5D&view=week');
+    expect(sanitized.headers['x-admin-password']).toBe('[REDACTED]');
+    expect(sanitized.headers['x-edit-password']).toBe('[REDACTED]');
+    expect(sanitized.headers.authorization).toBe('[REDACTED]');
+    expect(sanitized.headers.cookie).toBe('[REDACTED]');
+    expect(sanitized.headers.accept).toBe('application/json');
+    expect(sanitized.query.token).toBe('[REDACTED]');
+    expect(sanitized.query.view).toBe('week');
   });
 });

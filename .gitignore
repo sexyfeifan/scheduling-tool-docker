@@ -1,6 +1,7 @@
 server/node_modules/
 node_modules/
 server/.env
+.env
 .DS_Store
 server/coverage/
 backups/*
