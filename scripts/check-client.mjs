@@ -40,6 +40,7 @@ if (orphanModules.length > 0) {
 }
 
 const indexHtml = fs.readFileSync(path.join(clientDir, 'index.html'), 'utf8');
+const entryStyles = fs.readFileSync(path.join(clientDir, 'css', 'style.css'), 'utf8');
 const localAssets = [...indexHtml.matchAll(/(?:src|href)=["']([^"']+)["']/g)]
   .map(match => match[1])
   .filter(value => !/^(?:https?:|data:|#)/.test(value));
@@ -48,6 +49,22 @@ for (const asset of localAssets) {
   const target = path.join(clientDir, clean.replace(/^\//, ''));
   if (!fs.existsSync(target)) failures.push(`index.html 引用了不存在的资源: ${asset}`);
 }
+
+const requiredUiMarkers = [
+  ['id="toolbar-more"', '更多工具菜单'],
+  ['class="system-status-strip"', '系统状态条'],
+  ['id="mobile-bar-more"', '移动端更多入口']
+];
+for (const [marker, label] of requiredUiMarkers) {
+  if (!indexHtml.includes(marker)) failures.push(`v3.61 UI 缺少${label}`);
+}
+if (!entryStyles.includes("@import url('product-ui.css')")) {
+  failures.push('主样式入口未加载 product-ui.css');
+}
+
+const ids = [...indexHtml.matchAll(/\sid=["']([^"']+)["']/g)].map(match => match[1]);
+const duplicateIds = [...new Set(ids.filter((id, index) => ids.indexOf(id) !== index))];
+if (duplicateIds.length > 0) failures.push(`index.html 存在重复 id: ${duplicateIds.join(', ')}`);
 
 const serviceWorker = fs.readFileSync(path.join(clientDir, 'sw.js'), 'utf8');
 const cacheBlock = serviceWorker.match(/const\s+STATIC_ASSETS\s*=\s*\[([\s\S]*?)\]/);

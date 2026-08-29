@@ -50,32 +50,45 @@
 <body>
     <div class="container">
         <!-- 顶部导航栏 -->
-        <header class="header">
-            <h1>罐头场通告排期</h1>
-            <div class="toolbar">
-                <button id="prev-week" class="btn icon-btn" title="上一周">◀</button>
-                <button id="this-week" class="btn icon-btn" title="回到本周">本周</button>
-                <button id="next-week" class="btn icon-btn" title="下一周">▶</button>
-                <span id="week-display" class="week-display"></span>
-                <span class="toolbar-divider"></span>
-                <button id="view-day" class="btn icon-btn view-btn" title="日视图">日</button>
-                <button id="view-week" class="btn icon-btn view-btn active" title="周视图">周</button>
-                <button id="view-month" class="btn icon-btn view-btn" title="月视图">月</button>
-                <button id="view-personnel" class="btn icon-btn view-btn" title="人员排期">人</button>
-                <button id="conflict-btn" class="btn icon-btn" title="冲突预警">预警</button>
-                <span class="toolbar-divider"></span>
-                <button id="add-project" class="btn primary icon-btn" title="新增项目">➕ 新增</button>
-                <button id="undo-action" class="btn icon-btn" disabled title="撤销" data-tooltip="撤销上一步操作">↩</button>
-                <span class="toolbar-divider"></span>
-                <button id="export-image" class="btn secondary icon-btn" title="导出图片" data-tooltip="将本周排期导出为精美图片">🖼 导出</button>
-                <button id="export-week-text" class="btn secondary icon-btn" title="导出本周通告">📋 通告</button>
-                <button id="paste-recognition" class="btn secondary icon-btn" title="粘贴识别">📌 粘贴</button>
-                <span class="toolbar-divider"></span>
-                <button id="heatmap-btn" class="btn icon-btn" title="工作量热力图">🔥 热力图</button>
-                <button id="webhook-btn" class="btn icon-btn" title="Webhook 推送">📤 推送</button>
-                <button id="admin-btn" class="btn icon-btn" title="管理">管理</button>
-                <span class="toolbar-divider"></span>
-                <div class="ac-datetime" id="ac-clock">
+        <header class="header product-header">
+            <div class="header-title-row">
+                <div class="header-brand">
+                    <h1>罐头场通告排期</h1>
+                    <p class="header-subtitle">排期、人员与通告统一工作台</p>
+                </div>
+                <div class="header-primary-actions" aria-label="主要操作">
+                    <button id="conflict-btn" class="btn icon-btn" title="冲突预警">预警</button>
+                    <button id="add-project" class="btn primary icon-btn" title="新增项目">➕ 新增</button>
+                </div>
+            </div>
+            <div class="toolbar product-toolbar">
+                <div class="toolbar-group week-controls" aria-label="周导航">
+                    <button id="prev-week" class="btn icon-btn compact-btn" title="上一周" aria-label="上一周">◀</button>
+                    <button id="this-week" class="btn icon-btn compact-btn" title="回到本周">本周</button>
+                    <button id="next-week" class="btn icon-btn compact-btn" title="下一周" aria-label="下一周">▶</button>
+                    <span id="week-display" class="week-display"></span>
+                </div>
+                <div class="toolbar-group view-controls" role="group" aria-label="切换排期视图">
+                    <button id="view-day" class="btn icon-btn view-btn" title="日视图">日</button>
+                    <button id="view-week" class="btn icon-btn view-btn active" title="周视图">周</button>
+                    <button id="view-month" class="btn icon-btn view-btn" title="月视图">月</button>
+                    <button id="view-personnel" class="btn icon-btn view-btn" title="人员排期">人</button>
+                </div>
+                <div class="toolbar-group common-actions" aria-label="常用工具">
+                    <button id="export-image" class="btn secondary icon-btn" title="导出图片" data-tooltip="将本周排期导出为精美图片">🖼 导出</button>
+                    <button id="export-week-text" class="btn secondary icon-btn" title="导出本周通告">📋 通告</button>
+                    <button id="paste-recognition" class="btn secondary icon-btn" title="粘贴识别">📌 粘贴</button>
+                </div>
+                <details class="toolbar-more" id="toolbar-more">
+                    <summary class="btn icon-btn" aria-label="打开更多工具">••• <span>更多</span></summary>
+                    <div class="toolbar-more-menu">
+                        <button id="undo-action" class="btn icon-btn" disabled title="撤销" data-tooltip="撤销上一步操作">↩ 撤销</button>
+                        <button id="heatmap-btn" class="btn icon-btn" title="工作量热力图">🔥 热力图</button>
+                        <button id="webhook-btn" class="btn icon-btn" title="Webhook 推送">📤 推送</button>
+                        <button id="admin-btn" class="btn icon-btn" title="管理">管理</button>
+                    </div>
+                </details>
+                <div class="ac-datetime" id="ac-clock" aria-label="当前日期和时间">
                     <div class="ac-date">
                         <span class="ac-weekday" id="ac-clock-weekday"></span>
                         <span class="ac-monthday" id="ac-clock-day"></span>
@@ -92,12 +105,12 @@
         </header>
 
         <!-- 健康状态 + 版本信息 -->
-        <div style="display:flex;align-items:center;justify-content:space-between;padding:0 4px;margin-bottom:8px;">
+        <div class="system-status-strip">
             <span id="health-badge" class="health-badge">系统检查中</span>
             <div class="version-info" id="version-info">
                 <span class="version-number">v—</span>
                 <span class="version-date">正在读取版本</span>
-                <button id="force-refresh" class="btn icon-btn" title="强制刷新（清除缓存）" style="font-size:12px;padding:2px 8px;min-height:28px;margin-left:8px;">🔄</button>
+                <button id="force-refresh" class="btn icon-btn status-refresh" title="强制刷新（清除缓存）" aria-label="强制刷新并清除缓存">🔄</button>
             </div>
         </div>
 
@@ -155,8 +168,8 @@
                 <div class="touch-detail-header">
                     <span id="touch-detail-date" class="touch-detail-date"></span>
                     <div style="display:flex;gap:8px;align-items:center;">
-                        <button id="touch-detail-add" class="btn primary icon-btn" style="font-size:12px;padding:4px 12px;min-height:36px;">➕ 新增</button>
-                        <button id="touch-detail-close" class="touch-detail-close">✕</button>
+                        <button id="touch-detail-add" class="btn primary icon-btn touch-detail-add">➕ 新增</button>
+                        <button id="touch-detail-close" class="touch-detail-close" aria-label="关闭当日排期详情">✕</button>
                     </div>
                 </div>
                 <div id="touch-detail-content" class="touch-detail-content"></div>
@@ -966,9 +979,9 @@
             <span class="mobile-bar-icon">👥</span>
             <span class="mobile-bar-label">人</span>
         </button>
-        <button class="mobile-bar-btn" id="mobile-bar-export">
-            <span class="mobile-bar-icon">🖼</span>
-            <span class="mobile-bar-label">导出</span>
+        <button class="mobile-bar-btn" id="mobile-bar-more">
+            <span class="mobile-bar-icon">•••</span>
+            <span class="mobile-bar-label">更多</span>
         </button>
     </nav>
 </body>

@@ -42,7 +42,9 @@ afterEach(async () => {
   await Promise.all(cleanupTargets.splice(0).map(cleanup));
 });
 
-describe('Scheduling Tool API', () => {
+// 这些集成测试会创建并销毁独立 SQLite 目录；显式串行可避免并行钩子
+// 清理到仍在请求中的上下文，从而造成随机 404/未持久化等假失败。
+describe.sequential('Scheduling Tool API', () => {
   it('returns health information', async () => {
     const ctx = await createTempApp();
     cleanupTargets.push(ctx);
@@ -236,7 +238,14 @@ describe('Scheduling Tool API', () => {
     await request(ctx.app)
       .post('/api/settings/access')
       .set('x-admin-password', 'admin-test')
-      .send({ editPasswordEnabled: true, editPassword: 'secret123' });
+      .send({ editPassword: 'secret123' })
+      .expect(200);
+
+    const access = await request(ctx.app)
+      .get('/api/settings/access')
+      .set('x-admin-password', 'admin-test')
+      .expect(200);
+    expect(access.body.editPasswordEnabled).toBe(true);
 
     const res = await request(ctx.app)
       .post('/api/schedules')
@@ -250,7 +259,9 @@ describe('Scheduling Tool API', () => {
 
     await request(ctx.app)
       .post('/api/settings/access')
-      .send({ editPasswordEnabled: true, editPassword: 'secret123' });
+      .set('x-admin-password', 'admin-test')
+      .send({ editPassword: 'secret123' })
+      .expect(200);
 
     const res = await request(ctx.app)
       .post('/api/schedules')
@@ -344,10 +355,12 @@ describe('Scheduling Tool API', () => {
 
     await request(ctx.app)
       .post('/api/schedules')
-      .send({ date: '2026-06-20', projects: [{ name: 'P1', type: '视频' }] });
+      .send({ date: '2026-06-20', projects: [{ name: 'P1', type: '视频' }] })
+      .expect(200);
     await request(ctx.app)
       .post('/api/schedules')
-      .send({ date: '2026-06-21', projects: [{ name: 'P2', type: '平面' }] });
+      .send({ date: '2026-06-21', projects: [{ name: 'P2', type: '平面' }] })
+      .expect(200);
 
     const health = await request(ctx.app).get('/api/health').expect(200);
     expect(health.body.schedulesCount).toBeUndefined();

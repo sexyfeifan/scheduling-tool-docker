@@ -399,8 +399,8 @@ async function loadAccessSettings() {
 
 async function loadHealthStatus() {
     try {
-        const health = await versionAPI.getHealth();
-        healthBadge.textContent = `系统正常 · v${health.version}`;
+        await versionAPI.getHealth();
+        healthBadge.textContent = '系统正常';
         healthBadge.dataset.state = 'ok';
     } catch (error) {
         healthBadge.textContent = '系统状态异常';
@@ -590,8 +590,8 @@ async function openBackupPreview(backupPath) {
 
 // 初始化应用
 async function initApp() {
-    // 检测是否为移动端
-    const isMobile = window.innerWidth <= 768 || 'ontouchstart' in window;
+    // 以视口宽度决定界面模式，窗口缩放时会继续动态同步。
+    const isMobile = window.innerWidth <= 1023;
     
     // 移动端默认跳转到今日
     if (isMobile) {
@@ -601,7 +601,6 @@ async function initApp() {
     
     updateWeekDisplay();
     setupEventListeners();
-    setupMobileDateSwitch(); // 移动端日期切换功能
     updateUndoButton();
     
     // 初始化月视图模块
@@ -672,18 +671,9 @@ async function initApp() {
     if (dayNextBtn) dayNextBtn.addEventListener('click', () => { dayViewDate.setDate(dayViewDate.getDate() + 1); renderDayView(dayViewDate); });
     if (dayTodayBtn) dayTodayBtn.addEventListener('click', () => { dayViewDate = new Date(); renderDayView(dayViewDate); });
 
-    // ── 移动端：所有触屏设备统一显示，横竖屏一致 ──
-    const isMobileDevice = /Android|webOS|iPhone|iPad|iPod/.test(navigator.userAgent)
-                         || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 0)
-                         || ('ontouchstart' in window && navigator.maxTouchPoints > 1);
-    const IS_MOBILE = window.innerWidth <= 1023 || isMobileDevice;
+    // ── 响应式模式：依据当前宽度动态切换，不把首次加载状态永久写死 ──
+    let IS_MOBILE = window.innerWidth <= 1023;
     const mobileBottomBar = document.getElementById('mobile-bottom-bar');
-
-    if (IS_MOBILE) {
-        document.body.classList.add('mobile-device');
-        document.body.classList.add('view-week');
-        renderSchedule();
-    }
 
     // ── 触屏设备：日期选择器 + 详情区 ──
     const touchDetail = document.getElementById('touch-day-detail');
@@ -722,6 +712,12 @@ async function initApp() {
     }
     window.renderMobileDayPicker = renderMobileDayPicker;
 
+    function refreshMobileDayDetail() {
+        if (!IS_MOBILE || !mobileDayPicker?.dataset.selected) return;
+        showTouchDayDetail(mobileDayPicker.dataset.selected);
+    }
+    window.refreshMobileDayDetail = refreshMobileDayDetail;
+
     // 切换周后自动选中今天（如果在本周）或第一天，并重绘picker
     function autoSelectDayForMobile() {
         if (!IS_MOBILE || !mobileDayPicker) return;
@@ -745,7 +741,15 @@ async function initApp() {
 
         touchDetailContent.innerHTML = '';
         if (projects.length === 0) {
-            touchDetailContent.innerHTML = '<div class="touch-detail-empty">🈚️ 当日无排期</div>';
+            touchDetailContent.innerHTML = `
+                <div class="touch-detail-empty">
+                    <div class="empty-state-content">
+                        <span class="empty-state-icon">🈚️</span>
+                        <span>当日无排期</span>
+                        ${IS_READONLY ? '' : '<button type="button" class="empty-add-btn">＋ 新增本日项目</button>'}
+                    </div>
+                </div>`;
+            touchDetailContent.querySelector('.empty-add-btn')?.addEventListener('click', () => showProjectModal(dateStr));
         } else {
             projects.forEach((project, index) => {
                 const card = createProjectCard(project, dateStr, index);
@@ -795,20 +799,7 @@ async function initApp() {
         renderMobileDayPicker();
     });
 
-    // 初始渲染日期选择器 + 自动选中今天
-    if (IS_MOBILE) {
-        renderMobileDayPicker();
-        const todayStr = formatDate(new Date());
-        const weekDates = getWeekDates(currentMonday);
-        if (weekDates.some(d => formatDate(d) === todayStr)) {
-            showTouchDayDetail(todayStr);
-            if (mobileDayPicker) mobileDayPicker.dataset.selected = todayStr;
-            renderMobileDayPicker();
-        }
-    }
-
-    if (IS_MOBILE && mobileBottomBar) {
-        mobileBottomBar.style.display = 'flex';
+    if (mobileBottomBar) {
         mobileBottomBar.querySelectorAll('.mobile-bar-btn[data-view]').forEach(btn => {
             btn.classList.toggle('active', btn.dataset.view === 'week');
         });
@@ -823,10 +814,14 @@ async function initApp() {
             });
         });
 
-        const mobileExportBtn = document.getElementById('mobile-bar-export');
-        if (mobileExportBtn) {
-            mobileExportBtn.addEventListener('click', () => {
-                document.getElementById('export-image')?.click();
+        const mobileMoreBtn = document.getElementById('mobile-bar-more');
+        const toolbarMore = document.getElementById('toolbar-more');
+        if (mobileMoreBtn && toolbarMore) {
+            mobileMoreBtn.addEventListener('click', () => {
+                toolbarMore.open = !toolbarMore.open;
+            });
+            toolbarMore.querySelector('.toolbar-more-menu')?.addEventListener('click', (event) => {
+                if (event.target.closest('button')) toolbarMore.open = false;
             });
         }
 
@@ -845,6 +840,43 @@ async function initApp() {
             });
         });
     }
+
+    function syncResponsiveMode(force = false) {
+        const nextMobile = window.innerWidth <= 1023;
+        if (!force && nextMobile === IS_MOBILE) return;
+        IS_MOBILE = nextMobile;
+        document.body.classList.toggle('mobile-device', IS_MOBILE);
+
+        const activeViewId = document.querySelector('.view-btn.active')?.id || 'view-week';
+        const activeView = activeViewId.replace('view-', '');
+        document.body.classList.remove('view-day', 'view-week', 'view-month', 'view-personnel', 'mobile-day-mode');
+        document.body.classList.add(`view-${activeView}`);
+
+        if (mobileBottomBar) {
+            mobileBottomBar.querySelectorAll('.mobile-bar-btn[data-view]').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.view === activeView);
+            });
+        }
+
+        if (IS_MOBILE && (activeView === 'week' || activeView === 'day')) {
+            renderSchedule();
+            autoSelectDayForMobile();
+        } else if (!IS_MOBILE && touchDetail) {
+            touchDetail.style.display = 'none';
+            document.getElementById('toolbar-more')?.removeAttribute('open');
+            document.querySelectorAll('.day-column').forEach(column => column.style.removeProperty('display'));
+            document.querySelectorAll('.day-header').forEach(header => header.classList.remove('active'));
+            updateWeekDisplay();
+            renderSchedule();
+        }
+    }
+
+    let responsiveTimer;
+    window.addEventListener('resize', () => {
+        clearTimeout(responsiveTimer);
+        responsiveTimer = setTimeout(() => syncResponsiveMode(), 120);
+    });
+    syncResponsiveMode(true);
 
     // 月视图导出按钮
     const monthExportBtn = document.getElementById('month-export');
@@ -886,11 +918,6 @@ async function initApp() {
     
     // 设置加载后重新渲染，确保 roleCategories 已填充
     renderSchedule();
-    
-    // 移动端默认显示今日日期
-    if (isMobile) {
-        showTodayOnMobile();
-    }
     
     // 更新项目表单选项
     updateProjectFormOptions();
@@ -991,7 +1018,9 @@ async function loadVersionInfo() {
             if (versionDate) {
                 const buildTime = versionData.buildDate || '';
                 const startDate = healthData.startedAt ? new Date(healthData.startedAt).toLocaleString('zh-CN', { hour12: false }) : '';
-                versionDate.textContent = `build ${buildTime} · 启动 ${startDate}`;
+                const buildDate = buildTime ? new Date(buildTime).toLocaleDateString('zh-CN') : '开发构建';
+                versionDate.textContent = `构建 ${buildDate}`;
+                versionInfo.title = `构建：${buildTime || '未记录'}\n启动：${startDate || '未记录'}`;
             }
         }
     } catch (error) {
@@ -1019,77 +1048,6 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 });
-
-// 移动端显示今日日期
-function showTodayOnMobile() {
-    const today = new Date();
-    const todayStr = formatDate(today);
-    const weekDates = getWeekDates(currentMonday);
-    const weekdays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
-    
-    // 找到今日对应的列
-    const todayIndex = weekDates.findIndex(date => formatDate(date) === todayStr);
-    if (todayIndex !== -1) {
-        switchToDayOnMobile(weekdays[todayIndex], todayIndex);
-    }
-}
-
-// 移动端切换到指定日期
-function switchToDayOnMobile(dayId, dayIndex) {
-    const dayColumns = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
-    const dayHeaders = ['monday-header', 'tuesday-header', 'wednesday-header', 'thursday-header', 'friday-header', 'saturday-header', 'sunday-header'];
-    
-    // 隐藏所有列，显示选中的列
-    dayColumns.forEach((colId, index) => {
-        const column = document.getElementById(colId);
-        if (index === dayIndex) {
-            column.style.display = 'block';
-            column.classList.add('active-day');
-        } else {
-            column.style.display = 'none';
-            column.classList.remove('active-day');
-        }
-    });
-    
-    // 更新标题选中状态
-    dayHeaders.forEach((headerId, index) => {
-        const header = document.getElementById(headerId);
-        if (index === dayIndex) {
-            header.classList.add('active');
-        } else {
-            header.classList.remove('active');
-        }
-    });
-    
-    // 更新周显示
-    const weekDates = getWeekDates(currentMonday);
-    const selectedDate = weekDates[dayIndex];
-    const month = selectedDate.getMonth() + 1;
-    const day = selectedDate.getDate();
-    const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-    weekDisplay.textContent = `${weekdays[dayIndex]} ${month}月${day}日`;
-}
-
-// 移动端日期切换功能
-function setupMobileDateSwitch() {
-    const dayHeaders = ['monday-header', 'tuesday-header', 'wednesday-header', 'thursday-header', 'friday-header', 'saturday-header', 'sunday-header'];
-    const weekdays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
-    
-    dayHeaders.forEach((headerId, index) => {
-        const header = document.getElementById(headerId);
-        
-        // 添加点击事件
-        header.addEventListener('click', () => {
-            // 检查是否为移动端
-            if (window.innerWidth <= 768 || 'ontouchstart' in window) {
-                switchToDayOnMobile(weekdays[index], index);
-            }
-        });
-        
-        // 添加切换提示的指针样式
-        header.style.cursor = 'pointer';
-    });
-}
 
 // 连接SSE实现实时同步
 let sseReconnectAttempts = 0;
@@ -1276,12 +1234,27 @@ function renderSchedule() {
             // 显示空状态
             const emptyState = document.createElement('div');
             emptyState.className = 'empty-state';
-            emptyState.textContent = (scheduleData[dateStr] && scheduleData[dateStr].length > 0) ? '未匹配筛选条件' : '🈚️';
+            const hasFilteredProjects = scheduleData[dateStr] && scheduleData[dateStr].length > 0;
+            if (hasFilteredProjects) {
+                emptyState.textContent = '未匹配筛选条件';
+            } else {
+                emptyState.innerHTML = `
+                    <div class="empty-state-content">
+                        <span class="empty-state-icon">🈚️</span>
+                        <span>当日无排期</span>
+                        ${IS_READONLY ? '' : '<button type="button" class="empty-add-btn">＋ 新增项目</button>'}
+                    </div>`;
+                emptyState.querySelector('.empty-add-btn')?.addEventListener('click', (event) => {
+                    event.stopPropagation();
+                    showProjectModal(dateStr);
+                });
+            }
             column.appendChild(emptyState);
         }
     });
     // 触屏设备：更新日期选择器
     if (typeof window.renderMobileDayPicker === 'function') window.renderMobileDayPicker();
+    if (typeof window.refreshMobileDayDetail === 'function') window.refreshMobileDayDetail();
 }
 
 // 创建项目卡片
@@ -1367,31 +1340,39 @@ function createProjectCard(project, dateStr, projectIndex) {
     const statusClassMap = { '待确认': 'pending', '已确认': 'confirmed', '已完成': 'done', '取消': 'cancelled' };
     const statusClass = statusClassMap[project.status] || 'pending';
     const statusBadge = `<span class="status-badge status-${statusClass}">${project.status || '待确认'}</span>`;
+    const locationBadge = project.location
+        ? `<span class="project-location">📍 ${escapeHtml(project.location)}</span>`
+        : '';
     
     card.innerHTML = `
         <div class="project-title">
             <span>${escapeHtml(project.name)}</span>
-            <button class="delete-btn" data-date="${escapeHtml(dateStr)}" data-index="${projectIndex}">×</button>
+            <details class="card-more">
+                <summary aria-label="打开项目操作菜单" title="更多操作">•••</summary>
+                <div class="card-menu">
+                    <button class="copy-btn" data-date="${escapeHtml(dateStr)}" data-index="${projectIndex}">📋 复制</button>
+                    <button class="delete-btn" data-date="${escapeHtml(dateStr)}" data-index="${projectIndex}">删除</button>
+                </div>
+            </details>
         </div>
         ${laodaoMark}
         ${advertiserMark}
-        ${statusBadge}
+        <div class="project-card-overview">
+            ${statusBadge}
+            ${locationBadge}
+        </div>
         ${staffInfo}
-        <div class="project-location">📍 ${escapeHtml(project.location)}</div>
-        <div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:6px;">
+        <div class="project-tags">
             ${project.type ? `<span style="display:inline-flex;align-items:center;justify-content:center;padding:2px 8px;border-radius:12px;font-size:10px;font-weight:700;color:#fff;background:${typeColor};height:18px;line-height:1;white-space:nowrap;letter-spacing:0.3px;">${escapeHtml(project.type)}</span>` : ''}
             ${(project.platforms || []).map(p => `<span class="badge-tag badge-platform">${escapeHtml(p)}</span>`).join('')}
             ${(project.orientations || []).map(o => `<span class="badge-tag badge-orientation">${escapeHtml(o)}</span>`).join('')}
-        </div>
-        <div class="card-actions">
-            <button class="copy-btn" data-date="${escapeHtml(dateStr)}" data-index="${projectIndex}">📋 复制</button>
         </div>
     `;
     
     // 添加点击事件
     if (!IS_READONLY) {
         card.addEventListener('click', (e) => {
-            if (e.target.classList.contains('delete-btn') || e.target.classList.contains('copy-btn')) return;
+            if (e.target.closest('.card-more')) return;
             editProject(dateStr, projectIndex);
         });
     }
@@ -1405,6 +1386,7 @@ function createProjectCard(project, dateStr, projectIndex) {
         let touchTimer = null;
         let touchMoved = false;
         card.addEventListener('touchstart', (e) => {
+            if (e.target.closest('.card-more')) return;
             touchMoved = false;
             touchTimer = setTimeout(() => {
                 if (!touchMoved) showMobileMoveSheet(dateStr, projectIndex, card);

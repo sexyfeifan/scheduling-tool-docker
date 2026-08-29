@@ -1,6 +1,6 @@
 # 罐头场通告排期 — Docker 版本
 
-> 当前版本：**v3.60** | Docker Hub: `sexyfeifan/scheduling-tool:3.60`
+> 当前版本：**v3.61** | Docker Hub: `sexyfeifan/scheduling-tool:3.61`
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/sexyfeifan/scheduling-tool)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
 [![Docker Image Size](https://img.shields.io/docker/image-size/sexyfeifan/scheduling-tool/latest)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
@@ -60,10 +60,11 @@
 ### 移动端适配
 
 - 响应式布局：手机竖屏 / iPad 竖屏 / iPad 横屏 / 桌面端自适应
-- 触屏设备检测：UA + `maxTouchPoints` + `ontouchstart` 三重检测
+- 视口断点动态同步，窗口或设备方向变化后自动恢复正确的桌面/移动组件
 - 移动端日/周视图：日期选择器（7天横向）+ 详情区（大面积卡片展示）
 - 移动端月/人视图：日历/矩阵横向滚动
-- 底部导航栏：日 / 周 / 月 / 人 / 导出
+- 底部导航栏：日 / 周 / 月 / 人 / 更多
+- 顶部保留新增与预警，导出、通告、粘贴和管理等低频操作统一收纳
 - 触摸区域 ≥ 44px，hover 效果禁用
 - iOS Safari 下载兼容 / 新标签页降级
 - viewport-fit=cover / safe-area-inset 适配
@@ -78,6 +79,7 @@
 - Toast 提示（花纹底 + 类型边框色）
 - HUD 时钟（周几 + 日期 + 时分秒，冒号闪烁）
 - SVG 图标（40+ Feather 风格，替代 emoji）
+- 产品化信息层级（主要操作 / 分段视图 / 更多工具 / 项目操作菜单）
 
 ### PWA 与离线
 
@@ -100,7 +102,7 @@ mkdir -p scheduling-tool && cd scheduling-tool
 cat > docker-compose.yml << 'EOF'
 services:
   scheduling-tool:
-    image: sexyfeifan/scheduling-tool:3.60
+    image: sexyfeifan/scheduling-tool:3.61
     container_name: scheduling-tool
     ports:
       - "3000:3000"
@@ -165,7 +167,7 @@ docker buildx create --name multiarch-builder --use
 docker buildx build \
   --platform linux/amd64,linux/arm64 \
   --build-arg BUILD_DATE=$(date +%Y-%m-%d) \
-  -t sexyfeifan/scheduling-tool:3.60 \
+  -t sexyfeifan/scheduling-tool:3.61 \
   -t sexyfeifan/scheduling-tool:latest \
   --push .
 ```
