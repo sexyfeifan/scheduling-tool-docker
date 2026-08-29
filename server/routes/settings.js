@@ -79,6 +79,7 @@ function createSettingsRouter({ baseUrlFromRequest, requireAdminPassword, requir
     };
     store.writeSettings(nextSettings);
     addHistoryRecord(store, req, 'settings', '保存 API 设置', `API 只读模式: ${nextSettings.apiReadOnly ? '开启' : '关闭'}`);
+    sendUpdateToClients({ type: 'settingsUpdate', settings: sanitizeSettingsForClient(nextSettings) });
     res.json({ message: 'API 设置已保存', apiReadOnly: nextSettings.apiReadOnly });
   });
 

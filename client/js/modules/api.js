@@ -48,8 +48,14 @@ export function createApiClient({
                     errorPayload = { message: response.statusText || '请求失败' };
                 }
 
-                const apiError = new Error(errorPayload.message || '请求失败');
+                const primaryMessage = errorPayload.message || errorPayload.error || response.statusText || '请求失败';
+                const errorMessage = errorPayload.hint && !primaryMessage.includes(errorPayload.hint)
+                    ? `${primaryMessage}；${errorPayload.hint}`
+                    : primaryMessage;
+                const apiError = new Error(errorMessage);
                 apiError.status = response.status;
+                apiError.code = errorPayload.code;
+                apiError.hint = errorPayload.hint;
                 throw apiError;
             }
 
@@ -95,6 +101,10 @@ export function createApiClient({
         }),
         deleteSchedule: (date) => request(`/schedules/${date}`, {
             method: 'DELETE'
+        }),
+        batchSchedules: (payload) => request('/schedules/batch', {
+            method: 'POST',
+            body: JSON.stringify(payload)
         }),
         getSettings: () => request('/settings'),
         saveSettings: (payload) => request('/settings', {

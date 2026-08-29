@@ -1,6 +1,6 @@
 # 罐头场通告排期 — Docker 版本
 
-> 当前版本：**v3.63** | Docker Hub: `sexyfeifan/scheduling-tool:3.63`
+> 当前版本：**v3.64** | Docker Hub: `sexyfeifan/scheduling-tool:3.64`
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/sexyfeifan/scheduling-tool)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
 [![Docker Image Size](https://img.shields.io/docker/image-size/sexyfeifan/scheduling-tool/latest)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
@@ -102,7 +102,7 @@ mkdir -p scheduling-tool && cd scheduling-tool
 cat > docker-compose.yml << 'EOF'
 services:
   scheduling-tool:
-    image: sexyfeifan/scheduling-tool:3.63
+    image: sexyfeifan/scheduling-tool:3.64
     container_name: scheduling-tool
     user: "0:0"
     ports:
@@ -171,7 +171,7 @@ docker buildx create --name multiarch-builder --use
 docker buildx build \
   --platform linux/amd64,linux/arm64 \
   --build-arg BUILD_DATE=$(date +%Y-%m-%d) \
-  -t sexyfeifan/scheduling-tool:3.63 \
+  -t sexyfeifan/scheduling-tool:3.64 \
   -t sexyfeifan/scheduling-tool:latest \
   --push .
 ```

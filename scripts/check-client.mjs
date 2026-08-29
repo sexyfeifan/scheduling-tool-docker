@@ -60,12 +60,20 @@ const requiredUiMarkers = [
   ['id="mobile-bar-more"', '移动端更多入口']
 ];
 for (const [marker, label] of requiredUiMarkers) {
-  if (!indexHtml.includes(marker)) failures.push(`v3.63 UI 缺少${label}`);
+  if (!indexHtml.includes(marker)) failures.push(`v3.64 UI 缺少${label}`);
 }
 if (!indexHtml.includes('id="mobile-export-image"')) failures.push('移动端更多菜单缺少周视图导出');
 if (!viewSwitcher.includes('BODY_VIEW_CLASSES')) failures.push('视图切换未同步页面级 view 状态');
 if (!productStyles.includes('body.view-week .week-header')) failures.push('桌面周表头缺少按视图显隐约束');
 if ([productStyles, layoutStyles, themeStyles].some(source => source.includes('🏝️'))) failures.push('页面样式仍包含椰子树装饰');
+const mainSource = fs.readFileSync(entry, 'utf8');
+const apiSource = fs.readFileSync(path.join(modulesDir, 'api.js'), 'utf8');
+if (!apiSource.includes("errorPayload.message || errorPayload.error")) failures.push('API 错误未兼容后端 error 字段');
+if (!apiSource.includes("request('/schedules/batch'")) failures.push('前端 API 未接入排期批量事务接口');
+if (!mainSource.includes("action: 'move'")) failures.push('项目拖拽未使用批量移动操作');
+if (!mainSource.includes("querySelectorAll('.card-more, .card-actions, .delete-btn, .copy-btn')")) {
+  failures.push('图片导出未移除完整卡片操作菜单');
+}
 if (!entryStyles.includes("@import url('product-ui.css')")) {
   failures.push('主样式入口未加载 product-ui.css');
 }

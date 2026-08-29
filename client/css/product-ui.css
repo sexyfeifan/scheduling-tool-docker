@@ -1,5 +1,5 @@
 /* ========================================
- * product-ui.css — v3.63 产品化界面层
+ * product-ui.css — v3.64 产品化界面层
  * 保留既有配色，只统一信息层级、间距与响应式行为。
  * 作为最终样式层加载，逐步收敛早期版本的重复规则。
  * ======================================== */
@@ -382,8 +382,13 @@ summary:focus-visible,
     transform: none;
 }
 
-body.readonly .card-more {
+body.readonly .card-more,
+body.api-readonly .card-more {
     display: none !important;
+}
+
+.project-card.write-locked {
+    cursor: not-allowed;
 }
 
 @media (max-width: 1399px) and (min-width: 1024px) {

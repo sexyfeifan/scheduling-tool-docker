@@ -466,10 +466,15 @@ describe.sequential('Scheduling Tool API', () => {
       .send({ apiReadOnly: true })
       .expect(200);
 
-    await request(ctx.app)
+    const blocked = await request(ctx.app)
       .post('/api/schedules')
       .send({ date: '2026-08-29', projects: [{ name: '应被拦截' }] })
       .expect(403);
+    expect(blocked.body).toMatchObject({
+      code: 'API_READ_ONLY',
+      error: 'API 只读模式已启用，不允许写入操作'
+    });
+    expect(blocked.body.hint).toContain('关闭只读模式');
 
     await request(ctx.app)
       .post('/api/schedules')

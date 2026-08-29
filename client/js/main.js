@@ -197,6 +197,7 @@ let projectTemplates = [];
 let pendingRestorePath = '';
 let adminPassword = '';
 let editPassword = '';
+let apiReadOnly = false;
 let accessSettings = {
     editPasswordEnabled: false,
     shareEnabled: false,
@@ -279,8 +280,32 @@ function updateUndoButton() {
 const scheduleAPI = {
     getSchedules: (params = {}) => apiClient.getSchedules(params),
     saveSchedule: (payload) => withEditAccess(() => apiClient.saveSchedule(payload)),
-    deleteSchedule: (date) => withEditAccess(() => apiClient.deleteSchedule(date))
+    deleteSchedule: (date) => withEditAccess(() => apiClient.deleteSchedule(date)),
+    batchSchedules: (payload) => withEditAccess(() => apiClient.batchSchedules(payload))
 };
+
+function isScheduleWriteLocked() {
+    return IS_READONLY || (apiReadOnly && !adminPassword);
+}
+
+function syncApiReadOnlyState(value) {
+    apiReadOnly = Boolean(value);
+    const writeLocked = isScheduleWriteLocked();
+    document.body.classList.toggle('api-readonly', writeLocked && !IS_READONLY);
+    if (addProjectBtn) {
+        addProjectBtn.disabled = writeLocked;
+        addProjectBtn.title = writeLocked ? getScheduleWriteLockMessage() : '新增项目';
+    }
+    if (pasteRecognitionBtn) {
+        pasteRecognitionBtn.disabled = writeLocked;
+        pasteRecognitionBtn.title = writeLocked ? getScheduleWriteLockMessage() : '粘贴识别';
+    }
+}
+
+function getScheduleWriteLockMessage() {
+    if (IS_READONLY) return '当前是只读分享页面，不能修改排期';
+    return 'API 只读模式已开启，请在管理后台解锁或关闭只读模式';
+}
 
 const settingAPI = {
     getSettings: () => apiClient.getSettings(),
@@ -1080,9 +1105,15 @@ function connectSSE() {
             case 'settingsUpdate':
                 // 更新本地设置
                 window.__currentSettings = data.settings;
+                syncApiReadOnlyState(data.settings.apiReadOnly);
                 roleCategories = data.settings.roleCategories || [];
                 renderRoleSettings(data.settings);
                 updateProjectFormOptions();
+                renderSchedule();
+                break;
+            case 'batch':
+                // 批量移动/删除由后端单事务完成，重新读取权威状态供其他已打开页面同步。
+                loadScheduleData();
                 break;
             case 'templateUpdate':
                 projectTemplates = data.templates || [];
@@ -1160,6 +1191,7 @@ function renderDayView(date) {
 
 // 渲染排期表
 function renderSchedule() {
+    const writeLocked = isScheduleWriteLocked();
     const weekDates = getWeekDates(currentMonday);
     const dayColumns = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
     const dayHeaders = ['monday-header', 'tuesday-header', 'wednesday-header', 'thursday-header', 'friday-header', 'saturday-header', 'sunday-header'];
@@ -1178,6 +1210,11 @@ function renderSchedule() {
         const month = date.getMonth() + 1;
         const day = date.getDate();
         header.innerHTML = `${weekdays[index]} (${month}/${day}) <button class="notice-day-btn" data-date="${dateStr}">通告单</button><button class="sort-day-btn" data-date="${dateStr}" title="按开始时间一键排序">⇅ 排序</button>`;
+        const sortButton = header.querySelector('.sort-day-btn');
+        if (sortButton) {
+            sortButton.disabled = writeLocked;
+            if (writeLocked) sortButton.title = getScheduleWriteLockMessage();
+        }
 
         // 今日高亮
         if (dateStr === todayStr) {
@@ -1206,7 +1243,8 @@ function renderSchedule() {
         const addBtn = document.createElement('button');
         addBtn.className = 'add-btn';
         addBtn.innerHTML = '+';
-        addBtn.title = '点击添加项目';
+        addBtn.disabled = writeLocked;
+        addBtn.title = writeLocked ? getScheduleWriteLockMessage() : '点击添加项目';
         addBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             showProjectModal(dateStr);
@@ -1243,7 +1281,7 @@ function renderSchedule() {
                     <div class="empty-state-content">
                         <span class="empty-state-icon">🈚️</span>
                         <span>当日无排期</span>
-                        ${IS_READONLY ? '' : '<button type="button" class="empty-add-btn">＋ 新增项目</button>'}
+                        ${writeLocked ? '' : '<button type="button" class="empty-add-btn">＋ 新增项目</button>'}
                     </div>`;
                 emptyState.querySelector('.empty-add-btn')?.addEventListener('click', (event) => {
                     event.stopPropagation();
@@ -1262,7 +1300,10 @@ function renderSchedule() {
 function createProjectCard(project, dateStr, projectIndex) {
     const card = document.createElement('div');
     card.className = `project-card`;
-    card.draggable = !IS_READONLY;
+    const writeLocked = isScheduleWriteLocked();
+    card.draggable = !writeLocked;
+    card.classList.toggle('write-locked', writeLocked);
+    if (writeLocked) card.title = getScheduleWriteLockMessage();
     card.dataset.date = dateStr;
     card.dataset.index = projectIndex;
     card.dataset.status = project.status || '待确认';
@@ -1371,7 +1412,7 @@ function createProjectCard(project, dateStr, projectIndex) {
     `;
     
     // 添加点击事件
-    if (!IS_READONLY) {
+    if (!writeLocked) {
         card.addEventListener('click', (e) => {
             if (e.target.closest('.card-more')) return;
             editProject(dateStr, projectIndex);
@@ -1379,7 +1420,7 @@ function createProjectCard(project, dateStr, projectIndex) {
     }
     
     // 拖拽事件
-    if (!IS_READONLY) {
+    if (!writeLocked) {
         card.addEventListener('dragstart', handleDragStart);
         card.addEventListener('dragend', handleDragEnd);
         
@@ -2633,6 +2674,7 @@ async function showAdminModal() {
                 const result = await backupAPI.verifyPassword(pwd);
                 if (result && result.valid) {
                     adminPassword = pwd;
+                    syncApiReadOnlyState(apiReadOnly);
                     passwordSection.style.display = 'none';
                     unlockedContent.style.display = 'flex';
                     const settings = await settingAPI.getSettings();
@@ -2648,6 +2690,7 @@ async function showAdminModal() {
                     loadHistoryRecords();
                     loadWebhookSettings();
                     loadApiSettings();
+                    renderSchedule();
                     showToast('解锁成功', 'success');
                     await loadDataManagement();
                     initAnimalSelects(document.getElementById('admin-modal'));
@@ -3328,7 +3371,10 @@ function loadApiSettings() {
         saveBtn.dataset.bound = '1';
         saveBtn.addEventListener('click', async () => {
             try {
-                await settingAPI.saveApiAccessSettings({ apiReadOnly: readonlyToggle.checked });
+                const result = await settingAPI.saveApiAccessSettings({ apiReadOnly: readonlyToggle.checked });
+                syncApiReadOnlyState(result.apiReadOnly);
+                if (window.__currentSettings) window.__currentSettings.apiReadOnly = result.apiReadOnly;
+                renderSchedule();
                 showToast('API 设置已保存', 'success');
             } catch (e) {
                 showToast('保存失败: ' + (e.message || '未知错误'), 'error');
@@ -3645,6 +3691,7 @@ async function loadSettings() {
     try {
         const settings = await settingAPI.getSettings();
         window.__currentSettings = settings;
+        syncApiReadOnlyState(settings.apiReadOnly);
         roleCategories = settings.roleCategories || [];
 
         renderRoleSettings(settings);
@@ -4337,6 +4384,11 @@ async function handleDrop(e) {
     if (e.stopPropagation) {
         e.stopPropagation();
     }
+
+    if (isScheduleWriteLocked()) {
+        showToast(getScheduleWriteLockMessage(), 'warning');
+        return false;
+    }
     
     // 如果不是同一个元素
     if (dragSrcElement !== this) {
@@ -4361,32 +4413,22 @@ async function handleDrop(e) {
         if (targetDate) {
             const beforeState = cloneScheduleState();
             try {
-                // 移动项目
                 const project = scheduleData[srcDate][srcIndex];
-                
-                // 从源日期中移除
-                scheduleData[srcDate].splice(srcIndex, 1);
-                if (scheduleData[srcDate].length === 0) {
-                    delete scheduleData[srcDate];
-                }
-                
-                // 添加到目标日期
-                if (!scheduleData[targetDate]) {
-                    scheduleData[targetDate] = [];
-                }
-                scheduleData[targetDate].push(project);
-                
-                // 同步源日期和目标日期
-                await persistScheduleDate(srcDate);
-                await persistScheduleDate(targetDate);
-                
-                // 重新渲染
-                pushUndoSnapshot('拖拽移动项目', beforeState, scheduleData);
+                if (!project || !project.id) throw new Error('项目缺少稳定 ID，请刷新页面后重试');
+
+                const result = await scheduleAPI.batchSchedules({
+                    action: 'move',
+                    projectIds: [project.id],
+                    params: { targetDate }
+                });
+                if (!result || result.affected !== 1) throw new Error('服务器未能移动该项目，请刷新页面后重试');
+
+                scheduleData = await scheduleAPI.getSchedules();
+                pushUndoSnapshot('拖拽移动项目', beforeState, cloneScheduleState());
                 renderSchedule();
                 showToast('项目已移动', 'success');
             } catch (error) {
                 console.error('拖拽项目时出错:', error);
-                scheduleData = beforeState;
                 showToast(error.message || '拖拽项目时出错，请重试', 'error');
             }
         }
@@ -4462,21 +4504,29 @@ function showMobileMoveSheet(srcDate, srcIndex, cardEl) {
 
 async function moveProjectToDate(srcDate, srcIndex, targetDate, sheetEl, cardEl) {
     if (srcDate === targetDate) return;
+    if (isScheduleWriteLocked()) {
+        showToast(getScheduleWriteLockMessage(), 'warning');
+        cardEl.classList.remove('dragging');
+        if (sheetEl._overlay) sheetEl._overlay.remove();
+        sheetEl.remove();
+        return;
+    }
     const beforeState = cloneScheduleState();
     try {
         const project = scheduleData[srcDate][srcIndex];
-        scheduleData[srcDate].splice(srcIndex, 1);
-        if (scheduleData[srcDate].length === 0) delete scheduleData[srcDate];
-        if (!scheduleData[targetDate]) scheduleData[targetDate] = [];
-        scheduleData[targetDate].push(project);
-        await persistScheduleDate(srcDate);
-        await persistScheduleDate(targetDate);
-        pushUndoSnapshot('触摸移动项目', beforeState, scheduleData);
+        if (!project || !project.id) throw new Error('项目缺少稳定 ID，请刷新页面后重试');
+        const result = await scheduleAPI.batchSchedules({
+            action: 'move',
+            projectIds: [project.id],
+            params: { targetDate }
+        });
+        if (!result || result.affected !== 1) throw new Error('服务器未能移动该项目，请刷新页面后重试');
+        scheduleData = await scheduleAPI.getSchedules();
+        pushUndoSnapshot('触摸移动项目', beforeState, cloneScheduleState());
         renderSchedule();
         showToast('项目已移动', 'success');
     } catch (error) {
         console.error('移动项目时出错:', error);
-        scheduleData = beforeState;
         showToast(error.message || '移动项目时出错', 'error');
     }
     cardEl.classList.remove('dragging');
@@ -4497,6 +4547,8 @@ function exportViewAsImage(elementId, title) {
     clone.style.minWidth = '100%';
     // 移除"今天"高亮标记（导出图片是通告文档，不需要标注今天）
     clone.querySelectorAll('.today, .today-highlight').forEach(t => t.classList.remove('today', 'today-highlight'));
+    // 操作菜单的按钮被移除后，空的白色菜单容器仍会被 html2canvas 渲染成胶囊。
+    clone.querySelectorAll('.card-more, .card-actions, .delete-btn, .copy-btn').forEach(el => el.remove());
     wrapper.appendChild(clone);
     document.body.appendChild(wrapper);
 
@@ -4684,8 +4736,8 @@ function drawScheduleToCanvas() {
                 const projectCard = createProjectCard(project, dateStr, projectIndex);
                 const cleanCard = projectCard.cloneNode(true);
 
-                cleanCard.querySelectorAll('.delete-btn, .copy-btn, .card-actions').forEach(el => el.remove());
-                projectCard.querySelectorAll('.delete-btn, .copy-btn, .card-actions').forEach(el => el.remove());
+                cleanCard.querySelectorAll('.card-more, .card-actions, .delete-btn, .copy-btn').forEach(el => el.remove());
+                projectCard.querySelectorAll('.card-more, .card-actions, .delete-btn, .copy-btn').forEach(el => el.remove());
 
                 // 确保 clone 的 inline style 完整（移动端 cloneNode 可能丢失子元素 inline style）
                 const origAll = projectCard.querySelectorAll('*');

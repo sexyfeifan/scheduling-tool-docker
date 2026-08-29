@@ -1,0 +1,56 @@
+import fs from 'fs/promises';
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const apiModulePath = new URL('../../client/js/modules/api.js', import.meta.url);
+const apiModuleSource = await fs.readFile(apiModulePath, 'utf8');
+const { createApiClient } = await import(`data:text/javascript;base64,${Buffer.from(apiModuleSource).toString('base64')}`);
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('browser API client', () => {
+  it('surfaces structured API read-only errors instead of a generic request failure', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      error: 'API 只读模式已启用，不允许写入操作',
+      code: 'API_READ_ONLY',
+      hint: '请在管理后台 → API 管理 中关闭只读模式'
+    }), {
+      status: 403,
+      headers: { 'content-type': 'application/json' }
+    })));
+
+    const client = createApiClient({ baseUrl: '/api' });
+    await expect(client.saveSchedule({ date: '2026-08-30', projects: [] })).rejects.toMatchObject({
+      status: 403,
+      code: 'API_READ_ONLY',
+      hint: '请在管理后台 → API 管理 中关闭只读模式',
+      message: 'API 只读模式已启用，不允许写入操作；请在管理后台 → API 管理 中关闭只读模式'
+    });
+  });
+
+  it('sends drag moves through the atomic batch endpoint', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ success: true, affected: 1 }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' }
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const client = createApiClient({ baseUrl: '/api' });
+    await client.batchSchedules({
+      action: 'move',
+      projectIds: ['project_1'],
+      params: { targetDate: '2026-08-31' }
+    });
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/schedules/batch');
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'POST' });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      action: 'move',
+      projectIds: ['project_1'],
+      params: { targetDate: '2026-08-31' }
+    });
+  });
+});

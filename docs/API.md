@@ -1,6 +1,6 @@
 # 罐头场通告排期系统 — API 文档
 
-> 版本：v3.63 | Base URL: `/api`
+> 版本：v3.64 | Base URL: `/api`
 > 更新日期：2026-08-30
 
 ---
@@ -44,7 +44,7 @@
 ```json
 {
   "status": "ok",
-  "version": "3.63",
+  "version": "3.64",
   "uptimeSeconds": 3600,
   "startedAt": "2026-08-29T10:00:00.000Z"
 }
@@ -59,7 +59,7 @@
 ```json
 {
   "status": "ready",
-  "version": "3.63",
+  "version": "3.64",
   "checks": {
     "database": "ok",
     "dataStorage": "ok",
@@ -79,7 +79,7 @@
 **响应：**
 ```json
 {
-  "version": "3.63",
+  "version": "3.64",
   "createDate": "2026-01-01",
   "buildDate": "2026-06-20"
 }
@@ -175,6 +175,27 @@
 |--------|------|
 | 400 | 日期格式无效或 projects 不是数组 |
 | 401 | 编辑密码错误 |
+| 403 | API 只读模式已启用；响应包含 `code: API_READ_ONLY` 与关闭位置提示 |
+
+### POST /api/schedules/batch
+
+按稳定项目 ID 在单个数据库事务中批量删除、移动或更新状态。页面拖拽移动使用此接口，避免跨日期分别保存造成部分成功。
+
+**移动请求：**
+
+```json
+{
+  "action": "move",
+  "projectIds": ["project_abc123"],
+  "params": { "targetDate": "2026-06-21" }
+}
+```
+
+**响应：**
+
+```json
+{ "success": true, "affected": 1, "message": "已移动 1 个项目" }
+```
 
 ### DELETE /api/schedules/:date
 
