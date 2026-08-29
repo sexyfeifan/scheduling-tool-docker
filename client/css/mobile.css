@@ -393,10 +393,29 @@
         background-attachment: scroll;
     }
 
-    /* version-info 避开 safe area */
+    /* 版本信息参与正常布局，不遮挡标题与操作按钮 */
     .version-info {
-        top: max(16px, env(safe-area-inset-top));
-        left: max(16px, env(safe-area-inset-left));
+        max-width: 58%;
+        overflow: hidden;
+    }
+
+    .version-info .version-date {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    /* 移动端使用独立周导航和底部视图栏，避免重复控制占用首屏。 */
+    #prev-week,
+    #this-week,
+    #next-week,
+    #view-day,
+    #view-week,
+    #view-month,
+    #view-personnel,
+    .toolbar .week-display,
+    .header .ac-datetime {
+        display: none !important;
     }
 
     /* ── Animal Island 组件移动端适配 ── */
@@ -712,6 +731,8 @@ body.mobile-device .mobile-day-picker .picker-day {
     min-width: 52px;
     flex-shrink: 0;
     transition: all 0.15s;
+    color: #794f27;
+    font-family: inherit;
 }
 body.mobile-device .mobile-day-picker .picker-day:active {
     transform: scale(0.95);
@@ -720,6 +741,10 @@ body.mobile-device .mobile-day-picker .picker-day.picker-selected {
     background: #19c8b9;
     border-color: #19c8b9;
     color: #fff;
+}
+body.mobile-device .mobile-day-picker .picker-day:focus-visible {
+    outline: 3px solid rgba(25, 200, 185, 0.35);
+    outline-offset: 2px;
 }
 body.mobile-device .mobile-day-picker .picker-day.picker-today {
     border-color: #19c8b9;

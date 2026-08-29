@@ -707,8 +707,10 @@ async function initApp() {
             const isToday = dateStr === todayStr;
             const isSelected = dateStr === selectedStr;
 
-            const btn = document.createElement('div');
+            const btn = document.createElement('button');
+            btn.type = 'button';
             btn.className = 'picker-day' + (isToday ? ' picker-today' : '') + (isSelected ? ' picker-selected' : '');
+            btn.setAttribute('aria-label', `${dayNames[i]} ${d.getMonth() + 1}月${d.getDate()}日，${count}个项目`);
             btn.innerHTML = `<span class="picker-day-name">${dayNames[i]}</span><span class="picker-day-num">${d.getDate()}</span>${count > 0 ? `<span class="picker-count">${count}项</span>` : ''}`;
             btn.addEventListener('click', () => {
                 mobileDayPicker.dataset.selected = dateStr;
@@ -807,6 +809,9 @@ async function initApp() {
 
     if (IS_MOBILE && mobileBottomBar) {
         mobileBottomBar.style.display = 'flex';
+        mobileBottomBar.querySelectorAll('.mobile-bar-btn[data-view]').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.view === 'week');
+        });
 
         mobileBottomBar.querySelectorAll('.mobile-bar-btn[data-view]').forEach(btn => {
             btn.addEventListener('click', () => {
@@ -897,6 +902,11 @@ async function initApp() {
     connectSSE();
     setupWebhookEvents();
     setInterval(loadHealthStatus, 30000);
+
+    // PWA 快捷方式：应用完成初始化后打开新建项目，而不是在加载中抢先操作。
+    if (!IS_READONLY && new URLSearchParams(window.location.search).get('action') === 'new') {
+        showProjectModal(formatDate(new Date()));
+    }
 }
 
 // 初始化时钟显示

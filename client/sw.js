@@ -3,7 +3,7 @@
  * v3.22: 静态资源改为网络优先，确保更新及时生效
  */
 
-const CACHE_NAME = 'scheduling-tool-v3.55';
+const CACHE_NAME = 'scheduling-tool-v3.56';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -40,11 +40,7 @@ const STATIC_ASSETS = [
 // 安装：跳过等待，立即激活
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then(cache => {
-      return cache.addAll(STATIC_ASSETS).catch(err => {
-        console.warn('[SW] 部分资源缓存失败:', err);
-      });
-    })
+    caches.open(CACHE_NAME).then(cache => cache.addAll(STATIC_ASSETS))
   );
   self.skipWaiting();
 });
@@ -73,17 +69,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // API 请求：网络优先
+  // API 响应可能含管理员数据，不进入 Cache Storage，也不离线回放。
   if (url.pathname.startsWith('/api/')) {
-    event.respondWith(
-      fetch(event.request).then(response => {
-        if (event.request.method === 'GET' && response.ok) {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone));
-        }
-        return response;
-      }).catch(() => caches.match(event.request))
-    );
+    event.respondWith(fetch(event.request));
     return;
   }
 
