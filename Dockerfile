@@ -1,7 +1,7 @@
 # ── 阶段 1: 安装依赖 ──
 FROM node:22-alpine AS deps
 
-WORKDIR /app
+WORKDIR /app/server
 
 COPY server/package*.json ./
 
@@ -21,12 +21,19 @@ COPY client/ ./
 FROM node:22-alpine
 
 ARG BUILD_DATE
+ARG APP_VERSION
 ENV BUILD_DATE=${BUILD_DATE}
 
-RUN apk add --no-cache bash wget && \
+LABEL org.opencontainers.image.title="Scheduling Tool" \
+      org.opencontainers.image.description="罐头场通告排期系统" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.source="https://github.com/sexyfeifan/Scheduling-Tool-Docker" \
+      org.opencontainers.image.licenses="MIT"
+
+RUN apk add --no-cache wget && \
     addgroup -S appgroup && adduser -S appuser -G appgroup
 
-WORKDIR /app
+WORKDIR /app/server
 
 ENV DATA_DIR=/app/data
 ENV BACKUP_DIR=/app/backups
@@ -34,23 +41,26 @@ ENV TMPDIR=/app/data/.tmp
 ENV NODE_ENV=production
 
 # 从依赖阶段复制 node_modules
-COPY --from=deps /app/node_modules ./node_modules
+COPY --from=deps /app/server/node_modules ./node_modules
 
 # 复制后端应用代码
 COPY server/ ./
 
+# 保留与本地一致的目录结构，配置和备份格式均从仓库根版本源读取。
+COPY version.json ../version.json
+
 # 复制前端静态文件
-COPY --from=frontend /client/ /client/
+COPY --from=frontend /client/ ../client/
 
 # 创建数据目录和备份目录
-RUN mkdir -p data data/.tmp backups && \
-    chown -R appuser:appgroup /app /client
+RUN mkdir -p ../data ../data/.tmp ../backups && \
+    chown -R appuser:appgroup /app
 
 USER appuser
 
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
-  CMD wget -qO- http://localhost:3000/api/health || exit 1
+  CMD wget -qO- http://localhost:3000/api/ready || exit 1
 
 CMD ["node", "server.js"]

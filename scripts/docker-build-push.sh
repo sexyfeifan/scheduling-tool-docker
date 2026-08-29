@@ -52,6 +52,7 @@ fi
 docker buildx build \
   --platform "${PLATFORMS}" \
   --build-arg "BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  --build-arg "APP_VERSION=${VERSION}" \
   --provenance=mode=max \
   --sbom=true \
   "${TAGS[@]}" \

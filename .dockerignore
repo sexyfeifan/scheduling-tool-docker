@@ -10,3 +10,6 @@
 **/eslint.config.*
 **/scripts
 **/.github
+**/test
+**/*.test.*
+**/coverage

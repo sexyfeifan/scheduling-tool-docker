@@ -1,6 +1,6 @@
 # 罐头场通告排期 — Docker 版本
 
-> 当前版本：**v3.59** | Docker Hub: `sexyfeifan/scheduling-tool:3.59`
+> 当前版本：**v3.60** | Docker Hub: `sexyfeifan/scheduling-tool:3.60`
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/sexyfeifan/scheduling-tool)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
 [![Docker Image Size](https://img.shields.io/docker/image-size/sexyfeifan/scheduling-tool/latest)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
@@ -100,7 +100,7 @@ mkdir -p scheduling-tool && cd scheduling-tool
 cat > docker-compose.yml << 'EOF'
 services:
   scheduling-tool:
-    image: sexyfeifan/scheduling-tool:3.59
+    image: sexyfeifan/scheduling-tool:3.60
     container_name: scheduling-tool
     ports:
       - "3000:3000"
@@ -118,7 +118,7 @@ services:
       - HISTORY_RETENTION_DAYS=${HISTORY_RETENTION_DAYS:-90}
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/ready"]
       interval: 30s
       timeout: 10s
       start_period: 15s
@@ -165,7 +165,7 @@ docker buildx create --name multiarch-builder --use
 docker buildx build \
   --platform linux/amd64,linux/arm64 \
   --build-arg BUILD_DATE=$(date +%Y-%m-%d) \
-  -t sexyfeifan/scheduling-tool:3.59 \
+  -t sexyfeifan/scheduling-tool:3.60 \
   -t sexyfeifan/scheduling-tool:latest \
   --push .
 ```
@@ -215,9 +215,10 @@ docker buildx build \
 ```bash
 ./scripts/release-check.sh
 node scripts/verify-backups.mjs /path/to/backup.json
+node scripts/verify-database-upgrade.mjs /path/to/app.db
 ```
 
-发布门禁会检查版本一致性、前端依赖图、Lint、完整依赖安全审计、上海/UTC 双时区测试和 Compose 配置。备份验证脚本只在临时目录恢复数据，不修改工作区或生产数据。
+发布门禁会检查版本一致性、前端依赖图、Lint、完整依赖安全审计、上海/UTC 双时区测试和 Compose 配置。备份与数据库升级验证脚本都只操作隔离临时副本，不修改工作区或生产数据。
 
 ---
 

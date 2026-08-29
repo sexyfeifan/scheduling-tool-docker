@@ -9,7 +9,7 @@
 - 稳定标签：版本号标签与 `latest`
 
 ```bash
-docker pull sexyfeifan/scheduling-tool:3.59
+docker pull sexyfeifan/scheduling-tool:3.60
 ```
 
 ## Docker Compose
@@ -17,7 +17,7 @@ docker pull sexyfeifan/scheduling-tool:3.59
 ```yaml
 services:
   scheduling-tool:
-    image: sexyfeifan/scheduling-tool:3.59
+    image: sexyfeifan/scheduling-tool:3.60
     container_name: scheduling-tool
     ports:
       - "3000:3000"
@@ -30,7 +30,7 @@ services:
       BACKUP_PASSWORD: ${BACKUP_PASSWORD:?请设置至少12位管理员密码}
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/ready"]
       interval: 30s
       timeout: 10s
       retries: 3
