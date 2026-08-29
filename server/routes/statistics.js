@@ -5,6 +5,7 @@
 
 const express = require('express');
 const logger = require('../logger');
+const { splitPersonnelNames } = require('../utils/normalize');
 
 function createStatisticsRouter({ store }) {
   const router = express.Router();
@@ -63,15 +64,16 @@ function computeStatistics(schedules, type) {
       // 人员统计
       const roles = { director: '导演', photographer: '摄影师', production: '制片', rd: '研发', operational: '运营', audio: '录音', business: '商务' };
       Object.entries(roles).forEach(([key, label]) => {
-        const name = proj[key];
-        if (!name) return;
-        if (!allPersons[name]) {
-          allPersons[name] = { name, role: label, count: 0, dates: [] };
-        }
-        allPersons[name].count++;
-        if (!allPersons[name].dates.includes(item.date)) {
-          allPersons[name].dates.push(item.date);
-        }
+        splitPersonnelNames(proj[key]).forEach(name => {
+          const personKey = `${label}:${name}`;
+          if (!allPersons[personKey]) {
+            allPersons[personKey] = { name, role: label, count: 0, dates: [] };
+          }
+          allPersons[personKey].count++;
+          if (!allPersons[personKey].dates.includes(item.date)) {
+            allPersons[personKey].dates.push(item.date);
+          }
+        });
       });
 
       // 周趋势

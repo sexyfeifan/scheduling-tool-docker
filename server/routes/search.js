@@ -5,6 +5,7 @@
 
 const express = require('express');
 const logger = require('../logger');
+const { splitPersonnelNames } = require('../utils/normalize');
 
 function createSearchRouter({ store }) {
   const router = express.Router();
@@ -47,13 +48,15 @@ function createSearchRouter({ store }) {
               '导演': 'director', '摄影师': 'photographer', '制片': 'production',
               '录音': 'audio', '研发': 'rd', '运营': 'operational', '商务': 'business'
             }[role];
-            if (roleField && !(proj[roleField] || '').toLowerCase().includes(person.toLowerCase())) {
+            if (roleField && !splitPersonnelNames(proj[roleField])
+              .some(name => name.toLowerCase().includes(person.toLowerCase()))) {
               match = false;
             }
           } else if (person) {
             // 搜索所有角色
             const allRoles = [proj.director, proj.photographer, proj.production, proj.rd, proj.operational, proj.audio, proj.business];
-            if (!allRoles.some(r => r && r.toLowerCase().includes(person.toLowerCase()))) {
+            if (!allRoles.flatMap(splitPersonnelNames)
+              .some(name => name.toLowerCase().includes(person.toLowerCase()))) {
               match = false;
             }
           }

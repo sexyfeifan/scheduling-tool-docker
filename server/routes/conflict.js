@@ -5,6 +5,7 @@
 
 const express = require('express');
 const logger = require('../logger');
+const { splitPersonnelNames } = require('../utils/normalize');
 
 function createConflictRouter({ store }) {
   const router = express.Router();
@@ -22,24 +23,24 @@ function createConflictRouter({ store }) {
       // 按人员+日期分组
       const personSchedule = new Map(); // "name|role|date" -> [projects]
 
+      const settings = store.readSettings();
+      const roleCategories = settings.roleCategories || [];
+      const roles = roleCategories.filter(c => c.key !== 'location').map(c => ({ key: c.key, label: c.label }));
+
       filtered.forEach(item => {
         (item.projects || []).forEach(proj => {
-          const settings = store.readSettings();
-          const roleCategories = settings.roleCategories || [];
-          const roles = roleCategories.filter(c => c.key !== 'location').map(c => ({ key: c.key, label: c.label }));
-
           roles.forEach(r => {
-            const name = proj[r.key];
-            if (!name) return;
-
-            const key = `${name}|${r.label}|${item.date}`;
-            if (!personSchedule.has(key)) {
-              personSchedule.set(key, { name, role: r.label, date: item.date, projects: [] });
-            }
-            personSchedule.get(key).projects.push({
-              name: proj.name,
-              startTime: proj.startTime,
-              status: proj.status
+            splitPersonnelNames(proj[r.key]).forEach(name => {
+              const key = `${name}|${r.label}|${item.date}`;
+              if (!personSchedule.has(key)) {
+                personSchedule.set(key, { name, role: r.label, date: item.date, projects: [] });
+              }
+              personSchedule.get(key).projects.push({
+                id: proj.id,
+                name: proj.name,
+                startTime: proj.startTime,
+                status: proj.status
+              });
             });
           });
         });

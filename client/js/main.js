@@ -18,6 +18,13 @@ function escapeAttr(str) {
     return String(str == null ? '' : str).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+function createProjectId() {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+        return `project_${window.crypto.randomUUID()}`;
+    }
+    return `project_${Date.now()}_${Math.random().toString(16).slice(2)}`;
+}
+
 // 当前周的周一
 let currentMonday = getMonday(new Date());
 
@@ -316,10 +323,13 @@ async function persistScheduleDate(dateStr) {
         return;
     }
 
-    await withEditAccess(() => apiClient.saveSchedule({
+    const saved = await withEditAccess(() => apiClient.saveSchedule({
         date: dateStr,
         projects
     }));
+    if (saved && Array.isArray(saved.projects)) {
+        scheduleData[dateStr] = saved.projects;
+    }
 }
 
 function cloneScheduleState() {
@@ -2174,9 +2184,13 @@ function editProject(dateStr, projectIndex) {
 // 保存项目
 async function saveProject() {
     const beforeState = cloneScheduleState();
-    
+    const originalProject = currentEditingProject
+        && scheduleData[currentEditingProject.date]
+        && scheduleData[currentEditingProject.date][currentEditingProject.index];
     const roleValues = getProjectRoleValues();
     const project = {
+        ...(originalProject || {}),
+        id: (originalProject && originalProject.id) || createProjectId(),
         name: projectNameInput.value,
         location: getCheckedValues(locationOptionsDiv),
         ...roleValues,
@@ -3217,8 +3231,12 @@ async function loadDataManagement() {
                 for (const [date, projects] of Object.entries(allSchedules)) {
                     let changed = false;
                     projects.forEach(proj => {
-                        if (proj[srcRole] === srcName) {
-                            proj[srcRole] = tgtName;
+                        const names = String(proj[srcRole] || '')
+                            .split(/[、,，;；/|]+/)
+                            .map(name => name.trim())
+                            .filter(Boolean);
+                        if (names.includes(srcName)) {
+                            proj[srcRole] = [...new Set(names.map(name => name === srcName ? tgtName : name))].join('、');
                             changed = true;
                             changeCount++;
                         }
@@ -4255,6 +4273,7 @@ async function createMultipleProjects(projectNames, date) {
         
         // 为每个项目名称创建项目
         const newProjects = projectNames.map(name => ({
+            id: createProjectId(),
             name: name,
             location: '',
             director: '',
@@ -4267,10 +4286,7 @@ async function createMultipleProjects(projectNames, date) {
         scheduleData[dateStr].push(...newProjects);
         
         // 保存到API
-        await scheduleAPI.saveSchedule({
-            date: dateStr,
-            projects: scheduleData[dateStr]
-        });
+        await persistScheduleDate(dateStr);
         
         // 重新渲染
         pushUndoSnapshot('粘贴识别创建项目', beforeState, scheduleData);
@@ -5031,6 +5047,7 @@ function showCopyModal(dateStr, projectIndex) {
                 // 创建副本项目（不添加后缀）
                 const copiedProject = {
                     ...project,
+                    id: createProjectId(),
                     name: project.name
                 };
                 

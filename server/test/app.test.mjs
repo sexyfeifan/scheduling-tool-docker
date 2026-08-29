@@ -554,4 +554,105 @@ describe('Scheduling Tool API', () => {
     expect(schedules.body['2026-06-02'][0].legacyFields.retiredPluginData).toEqual({ enabled: true });
     expect(settings.body.commonLocations).toEqual(['旧影棚']);
   });
+
+  it('keeps project IDs stable across rename and makes copied IDs unique', async () => {
+    const ctx = await createTempApp();
+    cleanupTargets.push(ctx);
+
+    const created = await request(ctx.app)
+      .post('/api/schedules')
+      .send({
+        date: '2026-09-01',
+        projects: [{ name: '原名称', director: ['甲', '乙'], type: '视频' }]
+      })
+      .expect(200);
+    const stableId = created.body.projects[0].id;
+    expect(stableId).toMatch(/^project_/);
+    expect(created.body.projects[0].director).toBe('甲、乙');
+
+    const renamed = await request(ctx.app)
+      .post('/api/schedules')
+      .send({
+        date: '2026-09-01',
+        projects: [{ ...created.body.projects[0], name: '新名称' }]
+      })
+      .expect(200);
+    expect(renamed.body.projects[0].id).toBe(stableId);
+
+    const copied = await request(ctx.app)
+      .post('/api/schedules')
+      .send({ date: '2026-09-02', projects: [renamed.body.projects[0]] })
+      .expect(200);
+    expect(copied.body.projects[0].id).not.toBe(stableId);
+  });
+
+  it('applies batch changes atomically using stable project IDs', async () => {
+    const ctx = await createTempApp();
+    cleanupTargets.push(ctx);
+
+    const first = await request(ctx.app)
+      .post('/api/schedules')
+      .send({ date: '2026-09-03', projects: [{ name: '待移动' }, { name: '待删除' }] })
+      .expect(200);
+    const moveId = first.body.projects[0].id;
+    const deleteId = first.body.projects[1].id;
+
+    await request(ctx.app)
+      .post('/api/schedules/batch')
+      .send({ action: 'delete', projectIds: [deleteId] })
+      .expect(200);
+    await request(ctx.app)
+      .post('/api/schedules/batch')
+      .send({ action: 'move', projectIds: [moveId], params: { targetDate: '2026-09-04' } })
+      .expect(200);
+
+    const schedules = await request(ctx.app).get('/api/schedules').expect(200);
+    expect(schedules.body['2026-09-03']).toBeUndefined();
+    expect(schedules.body['2026-09-04'][0].id).toBe(moveId);
+    expect(schedules.body['2026-09-04'][0].name).toBe('待移动');
+  });
+
+  it('detects personnel conflicts for arrays and mixed separators', async () => {
+    const ctx = await createTempApp();
+    cleanupTargets.push(ctx);
+
+    await request(ctx.app)
+      .post('/api/schedules')
+      .send({
+        date: '2026-09-05',
+        projects: [
+          { name: '项目甲', director: ['张三', '李四'] },
+          { name: '项目乙', director: '张三，王五' }
+        ]
+      })
+      .expect(200);
+
+    const conflicts = await request(ctx.app)
+      .get('/api/schedules/conflicts?start=2026-09-05&end=2026-09-05')
+      .expect(200);
+    expect(conflicts.body.total).toBe(1);
+    expect(conflicts.body.conflicts[0].person).toBe('张三');
+    expect(conflicts.body.conflicts[0].projects).toEqual(['项目甲', '项目乙']);
+  });
+
+  it('snapshots an existing database before migrating missing project IDs', async () => {
+    const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'scheduling-migration-'));
+    const dataDir = path.join(rootDir, 'data');
+    const backupDir = path.join(rootDir, 'backups');
+    const initial = createApp({ backupPassword: 'admin-test', dataDir, backupDir });
+    await initial.store.ensureBootstrapFiles();
+    initial.store.db.prepare('INSERT OR REPLACE INTO schedules (date, id, data) VALUES (?, ?, ?)')
+      .run('2026-09-06', 'legacy-schedule', JSON.stringify([{ name: '缺少ID的旧项目' }]));
+    initial.store.db.prepare('DELETE FROM schema_migrations WHERE version = 4').run();
+    initial.stop();
+
+    const migrated = createApp({ backupPassword: 'admin-test', dataDir, backupDir });
+    cleanupTargets.push({ rootDir, stop: migrated.stop });
+    await migrated.store.ensureBootstrapFiles();
+
+    const project = migrated.store.readScheduleByDate('2026-09-06').projects[0];
+    expect(project.id).toMatch(/^project_/);
+    const backupFolders = await fs.readdir(backupDir);
+    expect(backupFolders.some(name => name.startsWith('before_migration_'))).toBe(true);
+  });
 });

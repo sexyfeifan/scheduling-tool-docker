@@ -11,6 +11,7 @@
  */
 
 const logger = require('../logger');
+const crypto = require('crypto');
 
 const MIGRATIONS = [
   {
@@ -67,6 +68,43 @@ const SQLITE_MIGRATIONS = [
       }
     }
   },
+  {
+    version: 4,
+    description: '为全部项目补充全局唯一稳定 ID',
+    up: (db) => {
+      const rows = db.prepare('SELECT date, data FROM schedules ORDER BY date').all();
+      const update = db.prepare('UPDATE schedules SET data = ? WHERE date = ?');
+      const usedIds = new Set();
+
+      for (const row of rows) {
+        let projects;
+        try {
+          projects = JSON.parse(row.data);
+        } catch (error) {
+          throw new Error(`${row.date} 的项目数据不是有效 JSON`);
+        }
+        if (!Array.isArray(projects)) throw new Error(`${row.date} 的项目数据不是数组`);
+
+        let changed = false;
+        projects.forEach((project) => {
+          if (!project || typeof project !== 'object' || Array.isArray(project)) return;
+          let id = typeof project.id === 'string' ? project.id.trim().slice(0, 80) : '';
+          if (!id || usedIds.has(id)) {
+            do {
+              id = `project_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
+            } while (usedIds.has(id));
+            project.id = id;
+            changed = true;
+          } else if (project.id !== id) {
+            project.id = id;
+            changed = true;
+          }
+          usedIds.add(id);
+        });
+        if (changed) update.run(JSON.stringify(projects), row.date);
+      }
+    }
+  },
 ];
 
 /**
@@ -90,9 +128,11 @@ function runSqliteMigrations(db) {
     if (applied.has(migration.version)) continue;
     logger.info(`SQLite 迁移 v${migration.version}: ${migration.description}`);
     try {
-      migration.up(db);
-      db.prepare('INSERT OR IGNORE INTO schema_migrations (version, description, applied_at) VALUES (?, ?, ?)')
-        .run(migration.version, migration.description, new Date().toISOString());
+      db.transaction(() => {
+        migration.up(db);
+        db.prepare('INSERT OR IGNORE INTO schema_migrations (version, description, applied_at) VALUES (?, ?, ?)')
+          .run(migration.version, migration.description, new Date().toISOString());
+      })();
     } catch (err) {
       logger.error(err, `SQLite 迁移 v${migration.version} 失败`);
       throw new Error(`SQLite 迁移失败 (v${migration.version}): ${err.message}`);

@@ -75,20 +75,33 @@ function normalizeTextArray(values, maxItems = 200, maxLength = 100) {
   )].slice(0, maxItems);
 }
 
-function normalizeProject(project) {
+function splitPersonnelNames(value) {
+  const values = Array.isArray(value) ? value : [value];
+  return [...new Set(values
+    .flatMap((item) => typeof item === 'string' ? item.split(/[、,，;；/|]+/) : [])
+    .map((item) => normalizeText(item, 120))
+    .filter(Boolean))];
+}
+
+function normalizePersonnelValue(value) {
+  return splitPersonnelNames(value).join('、');
+}
+
+function normalizeProject(project, options = {}) {
   const validStatuses = ['待确认', '已确认', '已完成', '取消'];
   const rawStatus = project && project.status;
   const rawStartTime = normalizeText(project && project.startTime, 10);
   const base = {
+    id: normalizeText(options.id || (project && project.id), 80) || generateId('project'),
     name: normalizeText(project && project.name, 120),
     location: normalizeText(project && project.location, 120),
-    director: normalizeText(project && project.director, 120),
-    photographer: normalizeText(project && project.photographer, 120),
-    production: normalizeText(project && project.production, 120),
-    rd: normalizeText(project && project.rd, 120),
-    operational: normalizeText(project && project.operational, 120),
-    audio: normalizeText(project && project.audio, 120),
-    business: normalizeText(project && project.business, 120),
+    director: normalizePersonnelValue(project && project.director),
+    photographer: normalizePersonnelValue(project && project.photographer),
+    production: normalizePersonnelValue(project && project.production),
+    rd: normalizePersonnelValue(project && project.rd),
+    operational: normalizePersonnelValue(project && project.operational),
+    audio: normalizePersonnelValue(project && project.audio),
+    business: normalizePersonnelValue(project && project.business),
     type: normalizeText(project && project.type, 40),
     startTime: rawStartTime && /^\d{1,2}:\d{2}$/.test(rawStartTime) ? rawStartTime : '',
     laodao: Boolean(project && project.laodao),
@@ -111,7 +124,7 @@ function normalizeProject(project) {
   // 将其收拢到 legacyFields，待后续版本识别后仍可完整还原。
   if (project && typeof project === 'object' && !Array.isArray(project)) {
     const knownKeys = new Set([
-      'name', 'location', 'director', 'photographer', 'production', 'rd',
+      'id', 'name', 'location', 'director', 'photographer', 'production', 'rd',
       'operational', 'audio', 'business', 'type', 'startTime', 'laodao',
       'isAdvertiser', 'advertiserNo', 'status', 'platforms', 'orientations',
       'customFields', 'legacyFields'
@@ -136,13 +149,24 @@ function normalizeProject(project) {
   return base;
 }
 
-function normalizeProjects(projects) {
+function normalizeProjects(projects, options = {}) {
   if (!Array.isArray(projects)) {
     return null;
   }
 
+  const existingProjects = Array.isArray(options.existingProjects) ? options.existingProjects : [];
+  const usedIds = new Set(Array.isArray(options.reservedIds) ? options.reservedIds : []);
+
   return projects
-    .map(normalizeProject)
+    .map((project, index) => {
+      let id = normalizeText(project && project.id, 80);
+      if (!id) id = normalizeText(existingProjects[index] && existingProjects[index].id, 80);
+      if (!id || usedIds.has(id)) {
+        do { id = generateId('project'); } while (usedIds.has(id));
+      }
+      usedIds.add(id);
+      return normalizeProject(project, { id });
+    })
     .filter((project) => project.name)
     .slice(0, 500);
 }
@@ -153,6 +177,7 @@ function generateId(prefix = 'id') {
 
 function normalizeTemplate(template, index = 0) {
   const defaults = normalizeProject((template && template.defaults) || {});
+  delete defaults.id;
   return {
     id: normalizeText(template && template.id, 80) || generateId(`tpl${index}`),
     name: normalizeText(template && template.name, 80),
@@ -263,6 +288,7 @@ function normalizeSettingsPayload(rawSettings) {
 }
 
 function normalizeScheduleList(rawSchedules) {
+  const usedProjectIds = new Set();
   if (Array.isArray(rawSchedules)) {
     return rawSchedules
       .map((schedule, index) => {
@@ -270,10 +296,11 @@ function normalizeScheduleList(rawSchedules) {
           return null;
         }
 
-        const projects = normalizeProjects(schedule.projects);
+        const projects = normalizeProjects(schedule.projects, { reservedIds: [...usedProjectIds] });
         if (projects === null) {
           return null;
         }
+        projects.forEach((project) => usedProjectIds.add(project.id));
 
         return {
           id: normalizeText(schedule.id, 80) || `${schedule.date}-${index}`,
@@ -292,7 +319,11 @@ function normalizeScheduleList(rawSchedules) {
       .map((date) => ({
         id: date,
         date,
-        projects: normalizeProjects(rawSchedules[date]) || []
+        projects: (() => {
+          const projects = normalizeProjects(rawSchedules[date], { reservedIds: [...usedProjectIds] }) || [];
+          projects.forEach((project) => usedProjectIds.add(project.id));
+          return projects;
+        })()
       }));
   }
 
@@ -395,6 +426,8 @@ module.exports = {
   normalizeBackupPayload,
   normalizeProject,
   normalizeProjects,
+  normalizePersonnelValue,
+  splitPersonnelNames,
   normalizeRoleCategories,
   normalizeScheduleList,
   normalizeSettingsPayload,

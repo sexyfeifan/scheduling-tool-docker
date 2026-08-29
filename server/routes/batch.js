@@ -18,6 +18,10 @@ function createBatchRouter({ requireEditAccess, sendUpdateToClients, store }) {
         return res.status(400).json({ message: '缺少必要参数: action, projectIds' });
       }
 
+      const selectedIds = new Set(projectIds.filter(id => typeof id === 'string' && id));
+      if (selectedIds.size === 0 || selectedIds.size > 500) {
+        return res.status(400).json({ message: 'projectIds 数量或格式无效' });
+      }
       const allSchedules = store.readSchedules() || [];
       let affected = 0;
 
@@ -25,7 +29,7 @@ function createBatchRouter({ requireEditAccess, sendUpdateToClients, store }) {
         case 'delete': {
           allSchedules.forEach(item => {
             const before = item.projects.length;
-            item.projects = item.projects.filter(p => !projectIds.includes(p.id));
+            item.projects = item.projects.filter(p => !selectedIds.has(p.id));
             affected += before - item.projects.length;
           });
           break;
@@ -37,8 +41,8 @@ function createBatchRouter({ requireEditAccess, sendUpdateToClients, store }) {
           }
           const movedProjects = [];
           allSchedules.forEach(item => {
-            const toMove = item.projects.filter(p => projectIds.includes(p.id));
-            item.projects = item.projects.filter(p => !projectIds.includes(p.id));
+            const toMove = item.projects.filter(p => selectedIds.has(p.id));
+            item.projects = item.projects.filter(p => !selectedIds.has(p.id));
             movedProjects.push(...toMove);
           });
           // 添加到目标日期
@@ -62,7 +66,7 @@ function createBatchRouter({ requireEditAccess, sendUpdateToClients, store }) {
           }
           allSchedules.forEach(item => {
             item.projects.forEach(p => {
-              if (projectIds.includes(p.id)) {
+              if (selectedIds.has(p.id)) {
                 p.status = status;
                 affected++;
               }
@@ -74,10 +78,8 @@ function createBatchRouter({ requireEditAccess, sendUpdateToClients, store }) {
           return res.status(400).json({ message: `不支持的操作: ${action}` });
       }
 
-      // 保存变更
-      allSchedules.forEach(item => {
-        store.writeScheduleDate(item.date, item.id, item.projects);
-      });
+      // 单事务保存所有日期，并移除已清空的日期，避免批量操作半途失败。
+      store.writeSchedules(allSchedules.filter(item => item.projects.length > 0));
 
       sendUpdateToClients({ type: 'batch', action, affected });
       res.json({ success: true, affected, message: `已${action === 'delete' ? '删除' : action === 'move' ? '移动' : '更新'} ${affected} 个项目` });
