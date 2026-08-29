@@ -6,6 +6,8 @@
 
 const express = require('express');
 const logger = require('../logger');
+const { APP_VERSION } = require('../config');
+const { sanitizeSettingsForClient } = require('../utils/normalize');
 
 function createExportRouter({ store }) {
   const router = express.Router();
@@ -17,22 +19,17 @@ function createExportRouter({ store }) {
       const settings = store.readSettings();
 
       const exportData = {
-        version: '2.60',
+        version: APP_VERSION,
         exportedAt: new Date().toISOString(),
         schedules: schedules.map(s => ({
           date: s.date,
           projects: s.projects
         })),
-        settings: (() => {
-          const sanitized = { ...settings };
-          delete sanitized.access;
-          delete sanitized.editPasswordHash;
-          return sanitized;
-        })()
+        settings: sanitizeSettingsForClient(settings)
       };
 
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.setHeader('Content-Disposition', `attachment; filename="排期备份_${formatDate(new Date())}.json"`);
+      res.setHeader('Content-Disposition', downloadDisposition(`排期备份_${formatDate(new Date())}.json`, `schedule-export-${formatDate(new Date())}.json`));
       res.json(exportData);
     } catch (err) {
       logger.error(err, 'JSON 导出失败');
@@ -73,7 +70,7 @@ function createExportRouter({ store }) {
       });
 
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-      res.setHeader('Content-Disposition', `attachment; filename="排期报表_${formatDate(new Date())}.csv"`);
+      res.setHeader('Content-Disposition', downloadDisposition(`排期报表_${formatDate(new Date())}.csv`, `schedule-report-${formatDate(new Date())}.csv`));
       res.send(BOM + rows.join('\n'));
     } catch (err) {
       logger.error(err, 'Excel 导出失败');
@@ -82,6 +79,10 @@ function createExportRouter({ store }) {
   });
 
   return router;
+}
+
+function downloadDisposition(displayName, asciiName) {
+  return `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(displayName)}`;
 }
 
 function formatDate(date) {

@@ -1,37 +1,23 @@
-# 罐头场通告排期 (Scheduling Tool)
+# 罐头场通告排期（Scheduling Tool）
 
-轻量、易部署的周排期工具，支持多人共享排期、图片导出、只读预览、备份与恢复。  
-适合内容团队、拍摄团队和小型工作室，支持 Docker / NAS 快速部署。
+面向内容团队、拍摄团队和工作室的自托管排期工具，提供周/月/人员视图、多人同步、项目模板、冲突检测、统计、iCal、CSV/JSON 导出，以及带校验和的完整备份与原子恢复。
 
-## 功能亮点
+## 镜像
 
-- 周视图排期（新增 / 编辑 / 删除 / 复制）
-- 拖拽跨天调整项目
-- 导出排期图片
-- 只读预览页（`/date`、`/canbox`）
-- 本地文件持久化（无需数据库）
-- 备份与恢复
-- 数据损坏自动恢复（`.bak` 回退）
-
-## 镜像标签
-
-- 稳定版本: `2.17`
-- 最新版本: `latest`
-
-拉取镜像:
+- 仓库：`sexyfeifan/scheduling-tool`
+- 架构：`linux/amd64`、`linux/arm64`
+- 稳定标签：版本号标签与 `latest`
 
 ```bash
-docker pull sexyfeifan/scheduling-tool:2.17
+docker pull sexyfeifan/scheduling-tool:3.59
 ```
 
-## 快速部署 (Docker Compose 推荐)
-
-1. 创建 `docker-compose.yml`:
+## Docker Compose
 
 ```yaml
 services:
   scheduling-tool:
-    image: sexyfeifan/scheduling-tool:2.17
+    image: sexyfeifan/scheduling-tool:3.59
     container_name: scheduling-tool
     ports:
       - "3000:3000"
@@ -39,75 +25,27 @@ services:
       - ./data:/app/data
       - ./backups:/app/backups
     environment:
-      - DATA_DIR=/app/data
-      - BACKUP_DIR=/app/backups
-      - BACKUP_PASSWORD=change-me
+      DATA_DIR: /app/data
+      BACKUP_DIR: /app/backups
+      BACKUP_PASSWORD: ${BACKUP_PASSWORD:?请设置至少12位管理员密码}
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
 ```
 
-2. 启动:
+先在同目录 `.env` 中设置独立强密码：
 
-```bash
-mkdir -p data backups
-docker compose up -d
+```dotenv
+BACKUP_PASSWORD=replace-with-a-strong-admin-password
 ```
 
-3. 访问:
+然后运行 `mkdir -p data backups && docker compose up -d`，访问 `http://localhost:3000`。
 
-- 主页面: `http://localhost:3000`
-- 预览页面: `http://localhost:3000/date`
-- 兼容预览路径: `http://localhost:3000/canbox`
+## 升级与恢复
 
-## 一条命令部署 (docker run)
+升级镜像时始终保留 `data/` 和 `backups/` 挂载。数据库迁移与备份恢复前会自动创建快照；当前备份包含设置、排期、操作历史、版本信息、汇总计数与 SHA-256 校验和，并兼容旧版备份导入。
 
-```bash
-docker run -d \
-  --name scheduling-tool \
-  -p 3000:3000 \
-  -v $(pwd)/data:/app/data \
-  -v $(pwd)/backups:/app/backups \
-  -e DATA_DIR=/app/data \
-  -e BACKUP_DIR=/app/backups \
-  -e BACKUP_PASSWORD=change-me \
-  --restart unless-stopped \
-  sexyfeifan/scheduling-tool:2.17
-```
-
-## 多架构镜像
-
-Docker Hub 推荐发布以下常用架构:
-
-- `linux/amd64`
-- `linux/arm64`
-
-仓库内已提供多架构发布脚本:
-
-```bash
-chmod +x scripts/docker-build-push.sh
-DOCKERHUB_NAMESPACE=sexyfeifan VERSION=2.17 ./scripts/docker-build-push.sh
-```
-
-## 持久化与升级
-
-- `./data`: 排期与设置数据
-- `./backups`: 备份文件
-
-升级镜像时保留以上两个目录即可无损升级。
-
-## 常见操作
-
-查看日志:
-
-```bash
-docker logs -f scheduling-tool
-```
-
-停止容器:
-
-```bash
-docker stop scheduling-tool
-```
-
-## 项目地址
-
-- GitHub: https://github.com/sexyfeifan/Scheduling-Tool-Docker
+公开健康检查位于 `/api/health`，数据库与存储就绪检查位于 `/api/ready`。详细诊断需要管理员密码访问 `/api/admin/diagnostics`。

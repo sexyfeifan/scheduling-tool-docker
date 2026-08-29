@@ -27,22 +27,6 @@ const { createBackupService } = require('./services/backupService');
 const { createSqliteStore } = require('./services/sqliteStore');
 const { addHistoryRecord } = require('./utils/historyHelper');
 
-const passwordLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 5,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { message: '请求过于频繁，请稍后再试' }
-});
-
-const backupLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  max: 10,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { message: '请求过于频繁，请稍后再试' }
-});
-
 function createApp(options = {}) {
   const app = express();
   const store = options.store || createSqliteStore(options);
@@ -50,6 +34,20 @@ function createApp(options = {}) {
   const backupPassword = options.backupPassword || BACKUP_PASSWORD;
   const corsOrigins = options.corsOrigins !== undefined ? options.corsOrigins : CORS_ORIGINS;
   const trustProxy = options.trustProxy !== undefined ? options.trustProxy : TRUST_PROXY;
+  const passwordLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { message: '请求过于频繁，请稍后再试' }
+  });
+  const backupLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { message: '请求过于频繁，请稍后再试' }
+  });
   let connectedClients = [];
 
   if (trustProxy) app.set('trust proxy', trustProxy === 'true' ? 1 : trustProxy);
@@ -223,7 +221,8 @@ function createApp(options = {}) {
   });
 
   function stop() {
-    autoCronJob.stop();
+    if (typeof autoCronJob.destroy === 'function') autoCronJob.destroy();
+    else autoCronJob.stop();
     connectedClients.forEach((c) => {
       try { c.end(); } catch (_) {}
     });

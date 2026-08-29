@@ -125,7 +125,7 @@ describe('Scheduling Tool API', () => {
 
   it('recovers from corrupted data file by using .bak copy', async () => {
     const ctx = await createTempApp();
-    cleanupTargets.push(ctx.rootDir);
+    cleanupTargets.push(ctx);
 
     // First write creates data and .bak
     await request(ctx.app)
@@ -157,7 +157,7 @@ describe('Scheduling Tool API', () => {
 
   it('enforces edit password and exposes share link after admin configuration', async () => {
     const ctx = await createTempApp();
-    cleanupTargets.push(ctx.rootDir);
+    cleanupTargets.push(ctx);
 
     await request(ctx.app)
       .post('/api/settings/access')
@@ -198,7 +198,7 @@ describe('Scheduling Tool API', () => {
   // ── 模板 CRUD ──
   it('creates and lists project templates', async () => {
     const ctx = await createTempApp();
-    cleanupTargets.push(ctx.rootDir);
+    cleanupTargets.push(ctx);
 
     const createRes = await request(ctx.app)
       .post('/api/settings/templates')
@@ -214,7 +214,7 @@ describe('Scheduling Tool API', () => {
 
   it('deletes a project template', async () => {
     const ctx = await createTempApp();
-    cleanupTargets.push(ctx.rootDir);
+    cleanupTargets.push(ctx);
 
     const createRes = await request(ctx.app)
       .post('/api/settings/templates')
@@ -231,7 +231,7 @@ describe('Scheduling Tool API', () => {
   // ── 访问控制 ──
   it('rejects schedule mutation without edit password when enabled', async () => {
     const ctx = await createTempApp();
-    cleanupTargets.push(ctx.rootDir);
+    cleanupTargets.push(ctx);
 
     await request(ctx.app)
       .post('/api/settings/access')
@@ -246,7 +246,7 @@ describe('Scheduling Tool API', () => {
 
   it('allows schedule mutation with correct edit password', async () => {
     const ctx = await createTempApp();
-    cleanupTargets.push(ctx.rootDir);
+    cleanupTargets.push(ctx);
 
     await request(ctx.app)
       .post('/api/settings/access')
@@ -262,7 +262,7 @@ describe('Scheduling Tool API', () => {
   // ── 版本信息 ──
   it('returns version information', async () => {
     const ctx = await createTempApp();
-    cleanupTargets.push(ctx.rootDir);
+    cleanupTargets.push(ctx);
 
     const res = await request(ctx.app).get('/api/version');
     expect(res.status).toBe(200);
@@ -272,7 +272,7 @@ describe('Scheduling Tool API', () => {
   // ── 多项目排期 ──
   it('handles multiple projects on the same date', async () => {
     const ctx = await createTempApp();
-    cleanupTargets.push(ctx.rootDir);
+    cleanupTargets.push(ctx);
 
     await request(ctx.app)
       .post('/api/schedules')
@@ -292,7 +292,7 @@ describe('Scheduling Tool API', () => {
   // ── 删除排期 ──
   it('deletes a schedule date', async () => {
     const ctx = await createTempApp();
-    cleanupTargets.push(ctx.rootDir);
+    cleanupTargets.push(ctx);
 
     await request(ctx.app)
       .post('/api/schedules')
@@ -308,7 +308,7 @@ describe('Scheduling Tool API', () => {
   // ── 设置保存与读取 ──
   it('saves and retrieves custom settings', async () => {
     const ctx = await createTempApp();
-    cleanupTargets.push(ctx.rootDir);
+    cleanupTargets.push(ctx);
 
     await request(ctx.app)
       .post('/api/settings')
@@ -327,7 +327,7 @@ describe('Scheduling Tool API', () => {
   // ── Webhook 模板预设 ──
   it('returns webhook template presets', async () => {
     const ctx = await createTempApp();
-    cleanupTargets.push(ctx.rootDir);
+    cleanupTargets.push(ctx);
 
     const res = await request(ctx.app)
       .get('/api/webhook/templates')
@@ -396,7 +396,7 @@ describe('Scheduling Tool API', () => {
   // ── 操作历史 ──
   it('returns empty history initially', async () => {
     const ctx = await createTempApp();
-    cleanupTargets.push(ctx.rootDir);
+    cleanupTargets.push(ctx);
 
     const res = await request(ctx.app)
       .get('/api/history')
@@ -408,7 +408,7 @@ describe('Scheduling Tool API', () => {
   // ── 备份列表 ──
   it('creates backup and lists it', async () => {
     const ctx = await createTempApp();
-    cleanupTargets.push(ctx.rootDir);
+    cleanupTargets.push(ctx);
 
     await request(ctx.app)
       .post('/api/backup')
@@ -425,7 +425,7 @@ describe('Scheduling Tool API', () => {
   // ── 空数据处理 ──
   it('handles empty schedule gracefully', async () => {
     const ctx = await createTempApp();
-    cleanupTargets.push(ctx.rootDir);
+    cleanupTargets.push(ctx);
 
     const res = await request(ctx.app).get('/api/schedules');
     expect(res.status).toBe(200);
@@ -435,7 +435,7 @@ describe('Scheduling Tool API', () => {
   // ── 非法日期 ──
   it('handles schedule with missing date field', async () => {
     const ctx = await createTempApp();
-    cleanupTargets.push(ctx.rootDir);
+    cleanupTargets.push(ctx);
 
     const res = await request(ctx.app)
       .post('/api/schedules')
@@ -445,7 +445,7 @@ describe('Scheduling Tool API', () => {
 
   it('enforces API read-only mode while allowing an administrator to recover access', async () => {
     const ctx = await createTempApp();
-    cleanupTargets.push(ctx.rootDir);
+    cleanupTargets.push(ctx);
 
     await request(ctx.app)
       .post('/api/settings/api-access')
@@ -467,7 +467,7 @@ describe('Scheduling Tool API', () => {
 
   it('never exposes the webhook URL through public settings', async () => {
     const ctx = await createTempApp();
-    cleanupTargets.push(ctx.rootDir);
+    cleanupTargets.push(ctx);
 
     await request(ctx.app)
       .post('/api/settings/webhook-config')
@@ -486,9 +486,38 @@ describe('Scheduling Tool API', () => {
     expect(privateSettings.body.url).toBe('https://example.invalid/secret-token');
   });
 
+  it('never exposes access credentials or webhook URLs through public JSON export', async () => {
+    const ctx = await createTempApp();
+    cleanupTargets.push(ctx);
+    const settings = ctx.store.readSettings();
+    ctx.store.writeSettings({
+      ...settings,
+      webhook: { enabled: true, url: 'https://secret.example/webhook' },
+      access: { ...settings.access, shareToken: 'secret-share-token' }
+    });
+
+    const exported = await request(ctx.app).get('/api/export/json').expect(200);
+    const serialized = JSON.stringify(exported.body);
+    expect(exported.body.version).toBe(configModule.APP_VERSION);
+    expect(exported.headers['content-disposition']).toContain("filename*=UTF-8''");
+    expect(serialized).not.toContain('secret.example');
+    expect(serialized).not.toContain('secret-share-token');
+  });
+
+  it('publishes an endpoint catalog that matches backup and diagnostics routes', async () => {
+    const ctx = await createTempApp();
+    cleanupTargets.push(ctx);
+    const response = await request(ctx.app).get('/api/endpoints').expect(200);
+    const keys = new Set(response.body.endpoints.map(item => `${item.method} ${item.path}`));
+    expect(keys).toContain('GET /api/ready');
+    expect(keys).toContain('GET /api/admin/diagnostics');
+    expect(keys).toContain('POST /api/backups/import');
+    expect(keys).not.toContain('POST /api/backup/restore');
+  });
+
   it('serves only the configured share path and validates its token', async () => {
     const ctx = await createTempApp();
-    cleanupTargets.push(ctx.rootDir);
+    cleanupTargets.push(ctx);
 
     await request(ctx.app)
       .post('/api/settings/access')

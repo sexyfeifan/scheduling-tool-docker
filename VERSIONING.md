@@ -1,61 +1,32 @@
-# 版本管理策略
+# 版本管理与数据兼容策略
 
-## 文件夹结构
+## 版本规则
 
-```
-Code/
-├── Scheduling-Tool-Docker/          # 主开发目录（当前活跃版本）
-├── Scheduling-Tool-Docker-v2.65/    # v2.65 版本备份（已发布）
-└── Scheduling-Tool-Docker-v2.66/    # v2.66 版本（开发中）
-```
+- 活跃工作区始终是仓库根目录；历史完整版本和废弃文件统一放入 `历史版本/`。
+- 产品版本采用两位小数，从 v3.52 起每次递增 `0.01`。
+- `version.json` 是产品版本、npm 版本、数据 schema 与备份格式版本的唯一版本源。
+- 每个完成版本必须有独立 Git 提交和同名注解标签，例如 `v3.59`。
+- 使用 `node scripts/set-version.mjs 3.59` 统一更新版本，不手工修改多个版本文件。
 
-## 版本隔离规则
+## 数据兼容承诺
 
-1. **每个版本使用独立文件夹**：防止构建错误影响其他版本
-2. **主目录为当前活跃版本**：所有新开发在主目录进行
-3. **版本文件夹为备份**：用于回退和对比
-4. **Docker 镜像使用版本标签**：如 `sexyfeifan/scheduling-tool:2.66`
+- `data/` 与 `backups/` 永远不进入镜像，也不因应用升级而删除。
+- 任何 SQLite schema 迁移在执行前，都会在 `backups/before_migration_*` 创建数据库快照。
+- 恢复备份前，都会在 `backups/before_restore_*` 保存当前完整数据。
+- 当前备份格式包含设置、排期、操作历史、计数清单和 SHA-256 校验和。
+- 旧版无清单备份仍可导入；旧项目未知字段保存在 `legacyFields`，不会静默丢弃。
+- 恢复在单个 SQLite 事务中执行，恢复后的设置、日期、项目、模板和历史计数必须与备份清单一致。
 
-## 版本发布流程
+## 发布流程
 
-1. 在主目录 `Scheduling-Tool-Docker/` 完成开发
-2. 更新 `server/config.js` 中的版本号
-3. 更新 `docker-compose.yml` 中的镜像标签
-4. 构建并推送 Docker 镜像
-5. 将当前版本复制为版本备份文件夹
+1. 确认工作区只包含目标版本变更。
+2. 执行 `node scripts/set-version.mjs <版本>`。
+3. 执行 `./scripts/release-check.sh`。
+4. 用 `node scripts/verify-backups.mjs <备份文件或目录>` 做真实恢复演练。
+5. 提交并创建注解标签。
+6. 先构建和运行单架构本地镜像，再推送 AMD64/ARM64 多架构镜像。
+7. 检查远端 manifest、镜像摘要、健康检查和就绪检查。
 
-## 回退方法
+## 回退
 
-如果新版本有问题，可以：
-
-### 方法 1：使用版本文件夹
-```bash
-# 停止当前容器
-docker stop scheduling-tool
-
-# 使用旧版本文件夹启动
-cd Scheduling-Tool-Docker-v2.65
-docker compose up -d
-```
-
-### 方法 2：使用旧版本 Docker 镜像
-```bash
-# 停止当前容器
-docker stop scheduling-tool
-
-# 使用旧版本镜像启动
-docker run -d --name scheduling-tool -p 3000:3000 sexyfeifan/scheduling-tool:2.65
-```
-
-## 版本历史
-
-| 版本 | 日期 | 主要变更 |
-|------|------|----------|
-| v2.65 | 2026-06-23 | 修复批量操作崩溃、Webhook异步错误、时序攻击防护、前端DOM空值保护、SVG图标系统、时钟显示、视图切换 |
-| v2.66 | 2026-06-23 | 版本隔离管理、继续开发新功能 |
-
-## 注意事项
-
-- 版本文件夹中的 `data/` 和 `backups/` 目录包含测试数据，生产环境请使用独立的数据目录
-- 每次发布新版本后，建议保留前一个版本的备份文件夹
-- Docker 镜像标签格式：`sexyfeifan/scheduling-tool:版本号`
+应用回退只需切换 Docker 镜像标签，并继续挂载原有 `data/` 与 `backups/`。如果旧应用无法读取新 schema，应先从对应版本升级前自动快照恢复到临时目录，核对数据后再切换生产挂载；不要直接覆盖唯一一份生产数据。

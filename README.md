@@ -1,6 +1,6 @@
 # 罐头场通告排期 — Docker 版本
 
-> 当前版本：**v3.58** | Docker Hub: `sexyfeifan/scheduling-tool:3.58`
+> 当前版本：**v3.59** | Docker Hub: `sexyfeifan/scheduling-tool:3.59`
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/sexyfeifan/scheduling-tool)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
 [![Docker Image Size](https://img.shields.io/docker/image-size/sexyfeifan/scheduling-tool/latest)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
@@ -100,7 +100,7 @@ mkdir -p scheduling-tool && cd scheduling-tool
 cat > docker-compose.yml << 'EOF'
 services:
   scheduling-tool:
-    image: sexyfeifan/scheduling-tool:3.58
+    image: sexyfeifan/scheduling-tool:3.59
     container_name: scheduling-tool
     ports:
       - "3000:3000"
@@ -165,7 +165,7 @@ docker buildx create --name multiarch-builder --use
 docker buildx build \
   --platform linux/amd64,linux/arm64 \
   --build-arg BUILD_DATE=$(date +%Y-%m-%d) \
-  -t sexyfeifan/scheduling-tool:3.58 \
+  -t sexyfeifan/scheduling-tool:3.59 \
   -t sexyfeifan/scheduling-tool:latest \
   --push .
 ```
@@ -199,9 +199,25 @@ docker buildx build \
 | `/api/statistics` | GET | 统计数据 |
 | `/api/settings` | GET/POST | 设置管理 |
 | `/api/history` | GET | 操作历史 |
-| `/api/webhook` | POST | Webhook 管理 |
-| `/api/backup` | POST | 备份管理 |
+| `/api/webhook/*` | POST | Webhook 测试与推送（需管理员密码） |
+| `/api/backup` | POST | 创建备份（需管理员密码） |
+| `/api/backups` | GET/DELETE | 列出或删除备份（需管理员密码） |
+| `/api/backups/export` | GET | 下载带校验和的完整备份（需管理员密码） |
+| `/api/backups/inspect` | POST | 恢复前检查上传备份（需管理员密码） |
+| `/api/backups/import` | POST | 原子导入并恢复上传备份（需管理员密码） |
+| `/api/restore` | POST | 从服务端备份恢复（需管理员密码） |
 | `/api/verify-password` | POST | 密码验证 |
+
+---
+
+## 发布前验证
+
+```bash
+./scripts/release-check.sh
+node scripts/verify-backups.mjs /path/to/backup.json
+```
+
+发布门禁会检查版本一致性、前端依赖图、Lint、完整依赖安全审计、上海/UTC 双时区测试和 Compose 配置。备份验证脚本只在临时目录恢复数据，不修改工作区或生产数据。
 
 ---
 
@@ -246,6 +262,8 @@ docker buildx build \
 ---
 
 ## 更新日志
+
+当前产品化版本的完整变更记录见 [`CHANGELOG.md`](CHANGELOG.md)。下面保留早期里程碑摘要供追溯。
 
 ### v3.33 (2026-07-07) - 里程碑版本：代码质量 + 移动端 + 导出 + 子页面
 

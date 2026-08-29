@@ -34,7 +34,20 @@ jobs:
       - name: Verify client dependency graph and assets
         working-directory: server
         run: npm run client:check
+
+      - name: Audit all dependencies
+        working-directory: server
+        run: npm audit --audit-level=low
       
-      - name: Run tests
+      - name: Run tests in Asia/Shanghai
         working-directory: server
         run: TZ=Asia/Shanghai npm test
+
+      - name: Run tests in UTC
+        working-directory: server
+        run: TZ=UTC npm test
+
+      - name: Validate Docker Compose
+        env:
+          BACKUP_PASSWORD: release-check-password
+        run: docker compose config --quiet

@@ -352,16 +352,14 @@
 
 ### POST /api/backup
 
-创建备份。需要编辑密码。
+创建带 SHA-256 清单的完整备份。需要管理员密码。
 
 **响应：**
 ```json
 {
-  "message": "备份创建成功",
-  "backup": {
-    "name": "2026-06-20_10-30-00",
-    "path": "2026-06-20_10-30-00"
-  }
+  "message": "备份成功",
+  "backupPath": "/backups/backup_2026-08-29_10-30-00/backup.json",
+  "backups": []
 }
 ```
 
@@ -373,9 +371,9 @@
 ```json
 [
   {
-    "name": "2026-06-20_10-30-00",
-    "path": "2026-06-20_10-30-00",
-    "time": 1718875800000,
+    "name": "backup_2026-08-29_10-30-00",
+    "path": "/backups/backup_2026-08-29_10-30-00/backup.json",
+    "time": "2026-08-29T10:30:00.000Z",
     "projectsCount": 15
   }
 ]
@@ -383,12 +381,12 @@
 
 ### POST /api/restore
 
-从备份恢复。需要编辑密码。
+从服务端备份恢复。需要管理员密码；恢复前会自动创建当前数据快照，并在单个 SQLite 事务内完成恢复和计数校验。
 
 **请求体：**
 ```json
 {
-  "path": "2026-06-20_10-30-00"
+  "backupPath": "/backups/backup_2026-08-29_10-30-00/backup.json"
 }
 ```
 
@@ -396,19 +394,24 @@
 ```json
 {
   "message": "恢复成功",
-  "schedules": [...],
-  "settings": {...}
+  "summary": {
+    "schedulesCount": 12,
+    "projectsCount": 28,
+    "templatesCount": 3,
+    "historyCount": 120
+  },
+  "warnings": []
 }
 ```
 
 ### DELETE /api/backups
 
-删除备份。需要编辑密码。
+删除备份。需要管理员密码。
 
 **请求体：**
 ```json
 {
-  "path": "2026-06-20_10-30-00"
+  "backupPath": "/backups/backup_2026-08-29_10-30-00/backup.json"
 }
 ```
 
@@ -416,6 +419,22 @@
 ```json
 { "message": "备份已删除" }
 ```
+
+### GET /api/backups/export
+
+下载当前全部设置、排期和操作历史的备份格式 v2 文档。需要管理员密码；响应包含来源版本、数据 schema 版本、汇总计数和 SHA-256 校验和。
+
+### POST /api/backups/inspect
+
+只校验备份，不写入数据。需要管理员密码。
+
+```json
+{ "backup": { "format": "scheduling-tool-backup", "backupFormatVersion": 2 } }
+```
+
+### POST /api/backups/import
+
+导入并原子恢复上传的当前或旧版备份。需要管理员密码，请求体与检查接口相同。旧版备份字段会规范化，无法识别的项目字段保存在 `legacyFields`。
 
 ### GET /api/backups/:folder/:file
 
@@ -426,7 +445,7 @@
 | 参数 | 说明 |
 |------|------|
 | `folder` | 备份文件夹名 |
-| `file` | 文件名（如 `schedules.json`） |
+| `file` | 固定为 `backup.json` |
 
 **响应：** 文件内容（JSON）
 
@@ -437,9 +456,9 @@
 **响应：**
 ```json
 {
-  "settings": {...},
-  "schedules": [...],
-  "version": {...}
+  "schedulesCount": 12,
+  "projectsCount": 28,
+  "templatesCount": 3
 }
 ```
 
