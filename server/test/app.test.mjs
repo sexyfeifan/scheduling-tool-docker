@@ -385,6 +385,64 @@ describe('Scheduling Tool API', () => {
     const res = await request(ctx.app)
       .post('/api/schedules')
       .send({ projects: [{ name: '无日期', type: '视频' }] });
-    expect([200, 400]).toContain(res.status);
+    expect(res.status).toBe(400);
+  });
+
+  it('enforces API read-only mode while allowing an administrator to recover access', async () => {
+    const ctx = await createTempApp();
+    cleanupTargets.push(ctx.rootDir);
+
+    await request(ctx.app)
+      .post('/api/settings/api-access')
+      .set('x-admin-password', 'admin-test')
+      .send({ apiReadOnly: true })
+      .expect(200);
+
+    await request(ctx.app)
+      .post('/api/schedules')
+      .send({ date: '2026-08-29', projects: [{ name: '应被拦截' }] })
+      .expect(403);
+
+    await request(ctx.app)
+      .post('/api/schedules')
+      .set('x-admin-password', 'admin-test')
+      .send({ date: '2026-08-29', projects: [{ name: '管理员写入' }] })
+      .expect(200);
+  });
+
+  it('never exposes the webhook URL through public settings', async () => {
+    const ctx = await createTempApp();
+    cleanupTargets.push(ctx.rootDir);
+
+    await request(ctx.app)
+      .post('/api/settings/webhook-config')
+      .set('x-admin-password', 'admin-test')
+      .send({ webhook: { enabled: true, platform: 'custom', url: 'https://example.invalid/secret-token' } })
+      .expect(200);
+
+    const publicSettings = await request(ctx.app).get('/api/settings').expect(200);
+    expect(publicSettings.body.webhook.configured).toBe(true);
+    expect(publicSettings.body.webhook.url).toBeUndefined();
+
+    const privateSettings = await request(ctx.app)
+      .get('/api/settings/webhook-config')
+      .set('x-admin-password', 'admin-test')
+      .expect(200);
+    expect(privateSettings.body.url).toBe('https://example.invalid/secret-token');
+  });
+
+  it('serves only the configured share path and validates its token', async () => {
+    const ctx = await createTempApp();
+    cleanupTargets.push(ctx.rootDir);
+
+    await request(ctx.app)
+      .post('/api/settings/access')
+      .set('x-admin-password', 'admin-test')
+      .send({ shareEnabled: true, sharePath: 'readonly-board', shareToken: 'share-secret' })
+      .expect(200);
+
+    await request(ctx.app).get('/readonly-board').expect(403);
+    await request(ctx.app).get('/readonly-board?token=share-secret').expect(200);
+    await request(ctx.app).get('/canbox').expect(404);
   });
 });

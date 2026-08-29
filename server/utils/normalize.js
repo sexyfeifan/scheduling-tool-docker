@@ -38,7 +38,7 @@ const DEFAULT_SETTINGS = {
     dailyTemplate: '',
     weeklyTemplate: ''
   },
-  apiReadOnly: true
+  apiReadOnly: false
 };
 
 function isValidDateString(value) {
@@ -48,17 +48,11 @@ function isValidDateString(value) {
   }
 
   // 检查日期是否真实存在（如拒绝 2024-02-30）
-  const date = new Date(value + 'T00:00:00');
-
-  // 检查日期是否有效
-  if (isNaN(date.getTime())) {
-    return false;
-  }
-
-  // 检查解析后的日期是否与输入匹配
-  // 这样可以捕获如 2024-02-30 这样的无效日期
-  const isoDate = date.toISOString().split('T')[0];
-  return isoDate === value;
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year
+    && date.getUTCMonth() === month - 1
+    && date.getUTCDate() === day;
 }
 
 function normalizeText(value, maxLength = 200) {
@@ -238,7 +232,7 @@ function normalizeSettingsPayload(rawSettings) {
     projectTemplates: normalizeTemplateList(base.projectTemplates),
     access: normalizeAccessConfig(base.access),
     webhook: normalizeWebhookConfig(base.webhook),
-    apiReadOnly: typeof base.apiReadOnly === 'boolean' ? base.apiReadOnly : true
+    apiReadOnly: typeof base.apiReadOnly === 'boolean' ? base.apiReadOnly : false
   };
 }
 
@@ -305,8 +299,14 @@ function sanitizeSettingsForClient(settings) {
       shareEnabled: Boolean(settings.access && settings.access.shareEnabled),
       sharePath: (settings.access && settings.access.sharePath) || 'canbox'
     },
-    webhook: settings.webhook || { enabled: false, url: '', platform: 'custom', dailyTemplate: '', weeklyTemplate: '' },
-    apiReadOnly: typeof settings.apiReadOnly === 'boolean' ? settings.apiReadOnly : true
+    webhook: {
+      enabled: Boolean(settings.webhook && settings.webhook.enabled),
+      configured: Boolean(settings.webhook && settings.webhook.url),
+      platform: (settings.webhook && settings.webhook.platform) || 'custom',
+      dailyTemplate: (settings.webhook && settings.webhook.dailyTemplate) || '',
+      weeklyTemplate: (settings.webhook && settings.webhook.weeklyTemplate) || ''
+    },
+    apiReadOnly: typeof settings.apiReadOnly === 'boolean' ? settings.apiReadOnly : false
   };
 }
 
@@ -318,7 +318,7 @@ function sanitizeAccessForClient(settings, baseUrl = '') {
     shareToken: access.shareToken,
     sharePath: access.sharePath || 'canbox',
     shareUrl: access.shareEnabled && access.sharePath
-      ? `${baseUrl}/${access.sharePath}`
+      ? `${baseUrl}/${access.sharePath}?readonly=1${access.shareToken ? `&token=${encodeURIComponent(access.shareToken)}` : ''}`
       : ''
   };
 }

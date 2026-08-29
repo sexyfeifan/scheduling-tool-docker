@@ -27,6 +27,8 @@ function createSqliteStore(options = {}) {
   }
 
   async function ensureBootstrapFiles() {
+    if (db) return;
+
     await fs.mkdir(dataDir, { recursive: true });
     await fs.mkdir(backupDir, { recursive: true });
     // Ensure SQLite temp directory exists (set via TMPDIR env var)

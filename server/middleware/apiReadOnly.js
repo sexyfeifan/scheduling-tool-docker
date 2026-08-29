@@ -3,10 +3,22 @@
  * 当 settings.apiReadOnly === true 时，拒绝所有非 GET/HEAD/OPTIONS 请求
  */
 
-function createApiReadOnlyGuard(store) {
+const { timingSafeEqual } = require('../utils/normalize');
+
+function createApiReadOnlyGuard(store, options = {}) {
+  const adminPassword = String(options.adminPassword || '');
+
   return function apiReadOnlyGuard(req, res, next) {
     // 允许安全方法
     if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+      return next();
+    }
+
+    // 管理员必须始终能够关闭只读模式。
+    if (req.path === '/verify-password' || req.path === '/settings/api-access') return next();
+
+    const suppliedAdminPassword = String(req.headers['x-admin-password'] || '');
+    if (adminPassword && timingSafeEqual(suppliedAdminPassword, adminPassword)) {
       return next();
     }
 
@@ -20,7 +32,10 @@ function createApiReadOnlyGuard(store) {
         });
       }
     } catch (e) {
-      // 设置读取失败时默认允许（不阻断正常操作）
+      return res.status(503).json({
+        error: '无法确认 API 写入状态',
+        code: 'API_READ_ONLY_STATE_UNAVAILABLE'
+      });
     }
 
     next();

@@ -19,7 +19,7 @@ export function createApiClient({
         const isAdminRequest = Boolean(options.admin);
         const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method.toUpperCase());
 
-        if (isAdminRequest && getAdminPassword && getAdminPassword()) {
+        if ((isAdminRequest || isMutation) && getAdminPassword && getAdminPassword()) {
             headers['x-admin-password'] = getAdminPassword();
         }
 
@@ -132,6 +132,22 @@ export function createApiClient({
             admin: true
         }),
         saveAccessSettings: (payload) => request('/settings/access', {
+            method: 'POST',
+            admin: true,
+            body: JSON.stringify(payload)
+        }),
+        getApiAccessSettings: () => request('/settings/api-access', {
+            admin: true
+        }),
+        saveApiAccessSettings: (payload) => request('/settings/api-access', {
+            method: 'POST',
+            admin: true,
+            body: JSON.stringify(payload)
+        }),
+        getWebhookConfig: () => request('/settings/webhook-config', {
+            admin: true
+        }),
+        saveWebhookConfig: (payload) => request('/settings/webhook-config', {
             method: 'POST',
             admin: true,
             body: JSON.stringify(payload)

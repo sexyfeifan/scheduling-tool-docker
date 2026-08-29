@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, v2.60-dev]
+    branches: [main]
   pull_request:
-    branches: [main, v2.60-dev]
+    branches: [main]
 
 jobs:
   lint-and-test:
@@ -24,8 +24,13 @@ jobs:
         run: npm ci
       
       - name: Run ESLint
-        run: npx eslint server/ client/js/ --max-warnings=50 || true
+        working-directory: server
+        run: npm run lint
+
+      - name: Verify release version consistency
+        working-directory: server
+        run: npm run version:check
       
       - name: Run tests
         working-directory: server
-        run: npm test
+        run: TZ=Asia/Shanghai npm test

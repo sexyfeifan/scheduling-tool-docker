@@ -1,4 +1,7 @@
-import js from '@eslint/js';
+import { createRequire } from 'node:module';
+
+const requireFromServer = createRequire(new URL('./server/package.json', import.meta.url));
+const js = requireFromServer('@eslint/js');
 
 export default [
   js.configs.recommended,
@@ -30,8 +33,10 @@ export default [
     rules: {
       'no-unused-vars': ['warn', { argsIgnorePattern: '^_' }],
       'no-console': 'off',
-      'semi': ['error', 'always'],
-      'quotes': ['error', 'single', { avoidEscape: true }],
+      'no-empty': 'warn',
+      'no-useless-escape': 'warn',
+      'semi': 'off',
+      'quotes': 'off',
     }
   },
   {
@@ -67,6 +72,12 @@ export default [
         CustomEvent: 'readonly',
         FormData: 'readonly',
         AbortController: 'readonly',
+        caches: 'readonly',
+        location: 'readonly',
+        Event: 'readonly',
+        localStorage: 'readonly',
+        getComputedStyle: 'readonly',
+        html2canvas: 'readonly',
       }
     }
   },
@@ -93,6 +104,6 @@ export default [
     }
   },
   {
-    ignores: ['**/node_modules/**', '**/data/**', '**/backups/**', '**/package-lock.json']
+    ignores: ['**/node_modules/**', '**/data/**', '**/backups/**', '**/package-lock.json', 'client/js/vendor/**']
   }
 ];

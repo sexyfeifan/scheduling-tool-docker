@@ -1,11 +1,10 @@
 const dotenv = require('dotenv');
+dotenv.config();
+
 const { PORT, APP_VERSION } = require('./config');
 const { createApp } = require('./app');
 const logger = require('./logger');
 const { addHistoryRecord } = require('./utils/historyHelper');
-
-// 加载环境变量
-dotenv.config();
 
 const { app, store } = createApp();
 
@@ -24,4 +23,3 @@ store.ensureBootstrapFiles()
     logger.error(error, '初始化失败，服务器拒绝启动');
     process.exit(1);
   });
-

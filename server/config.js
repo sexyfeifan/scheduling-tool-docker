@@ -1,10 +1,11 @@
 const fs = require('fs');
 const path = require('path');
+const release = require('../version.json');
 
-const APP_VERSION = '3.51';
+const APP_VERSION = release.productVersion;
 const APP_CREATE_DATE = '2026-06-03';
 const BUILD_DATE = process.env.BUILD_DATE || APP_CREATE_DATE;
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = release.dataSchemaVersion;
 
 function resolveStorageDir(envName, dirName) {
   if (process.env[envName]) {

@@ -23,7 +23,9 @@ function createSettingsRouter({ baseUrlFromRequest, requireAdminPassword, requir
     const nextSettings = normalizeSettingsPayload({
       ...currentSettings,
       ...req.body,
-      access: currentSettings.access
+      access: currentSettings.access,
+      webhook: currentSettings.webhook,
+      apiReadOnly: currentSettings.apiReadOnly
     });
 
     store.writeSettings(nextSettings);
@@ -59,6 +61,37 @@ function createSettingsRouter({ baseUrlFromRequest, requireAdminPassword, requir
       message: '访问控制已保存',
       access: sanitizeAccessForClient(nextSettings, baseUrlFromRequest(req))
     });
+  });
+
+  router.get('/api-access', requireAdminPassword, (req, res) => {
+    const settings = store.readSettings();
+    res.json({ apiReadOnly: Boolean(settings.apiReadOnly) });
+  });
+
+  router.post('/api-access', requireAdminPassword, (req, res) => {
+    const settings = store.readSettings();
+    const nextSettings = {
+      ...settings,
+      apiReadOnly: Boolean(req.body && req.body.apiReadOnly)
+    };
+    store.writeSettings(nextSettings);
+    addHistoryRecord(store, req, 'settings', '保存 API 设置', `API 只读模式: ${nextSettings.apiReadOnly ? '开启' : '关闭'}`);
+    res.json({ message: 'API 设置已保存', apiReadOnly: nextSettings.apiReadOnly });
+  });
+
+  router.get('/webhook-config', requireAdminPassword, (req, res) => {
+    res.json(store.readSettings().webhook || {});
+  });
+
+  router.post('/webhook-config', requireAdminPassword, (req, res) => {
+    const settings = store.readSettings();
+    const normalized = normalizeSettingsPayload({
+      ...settings,
+      webhook: req.body && req.body.webhook
+    });
+    store.writeSettings(normalized);
+    addHistoryRecord(store, req, 'settings', '保存 Webhook', '更新 Webhook 设置');
+    res.json({ message: 'Webhook 设置已保存', webhook: normalized.webhook });
   });
 
   router.get('/templates', (req, res) => {

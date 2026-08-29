@@ -1,6 +1,6 @@
 services:
   scheduling-tool:
-    image: sexyfeifan/scheduling-tool:3.51
+    image: sexyfeifan/scheduling-tool:3.52
     container_name: scheduling-tool
     ports:
       - "3000:3000"

@@ -10,7 +10,7 @@ const pinoHttp = require('pino-http');
 const { securityHeaders } = require('./middleware/securityHeaders');
 const { createRequireAdminPassword, createRequireEditAccess, csrfProtection } = require('./middleware/auth');
 const { createApiReadOnlyGuard } = require('./middleware/apiReadOnly');
-const { verifyPassword } = require('./utils/normalize');
+const { timingSafeEqual } = require('./utils/normalize');
 const { createBackupRouter } = require('./routes/backup');
 const { createSchedulesRouter } = require('./routes/schedules');
 const { createSettingsRouter } = require('./routes/settings');
@@ -96,7 +96,7 @@ function createApp(options = {}) {
   // 认证中间件（从 middleware/auth.js 加载）
   const requireAdminPassword = createRequireAdminPassword(backupPassword);
   const requireEditAccess = createRequireEditAccess(store);
-  const apiReadOnlyGuard = createApiReadOnlyGuard(store);
+  const apiReadOnlyGuard = createApiReadOnlyGuard(store, { adminPassword: backupPassword });
 
   function baseUrlFromRequest(req) {
     return `${req.protocol}://${req.get('host')}`;
@@ -136,6 +136,7 @@ function createApp(options = {}) {
   app.use('/api/verify-password', passwordLimiter);
   app.use('/api/backup', backupLimiter);
   app.use('/api/restore', backupLimiter);
+  app.use('/api', apiReadOnlyGuard);
 
   app.use('/api/schedules', createSchedulesRouter({ apiReadOnlyGuard, requireEditAccess, sendUpdateToClients, store }));
   app.use('/api', createBackupRouter({
@@ -168,18 +169,20 @@ function createApp(options = {}) {
   app.use(express.static(CLIENT_DIR));
   app.get('/', (req, res) => res.sendFile(path.join(CLIENT_DIR, 'index.html')));
 
-  // 只读分享子页面路由
-  app.get('/canbox', (req, res) => {
+  // 可配置的只读分享子页面路由。API 和静态资源已经在此前完成匹配。
+  app.get('/:sharePath', (req, res, next) => {
     try {
       const settings = store.readSettings();
       const access = settings.access || {};
-      if (access.shareEnabled) {
-        res.sendFile(path.join(CLIENT_DIR, 'index.html'));
-      } else {
-        res.status(404).send('子页面未启用');
+      if (!access.shareEnabled || req.params.sharePath !== access.sharePath) {
+        return next();
       }
+      if (access.shareToken && !timingSafeEqual(String(req.query.token || ''), access.shareToken)) {
+        return res.status(403).send('分享链接无效');
+      }
+      return res.sendFile(path.join(CLIENT_DIR, 'index.html'));
     } catch (e) {
-      res.status(404).send('子页面未启用');
+      return next();
     }
   });
 

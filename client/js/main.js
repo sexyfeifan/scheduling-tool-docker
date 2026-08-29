@@ -277,7 +277,11 @@ const settingAPI = {
     saveTemplate: (payload) => withEditAccess(() => apiClient.saveTemplate(payload)),
     deleteTemplate: (templateId) => withEditAccess(() => apiClient.deleteTemplate(templateId)),
     getAccessSettings: () => apiClient.getAccessSettings(),
-    saveAccessSettings: (payload) => apiClient.saveAccessSettings(payload)
+    saveAccessSettings: (payload) => apiClient.saveAccessSettings(payload),
+    getApiAccessSettings: () => apiClient.getApiAccessSettings(),
+    saveApiAccessSettings: (payload) => apiClient.saveApiAccessSettings(payload),
+    getWebhookConfig: () => apiClient.getWebhookConfig(),
+    saveWebhookConfig: (payload) => apiClient.saveWebhookConfig(payload)
 };
 
 const versionAPI = {
@@ -717,6 +721,7 @@ async function initApp() {
         renderMobileDayPicker();
         showTouchDayDetail(dateStr);
     }
+    window.autoSelectDayForMobile = autoSelectDayForMobile;
 
     function showTouchDayDetail(dateStr) {
         if (!touchDetail || !touchDetailContent) return;
@@ -1506,19 +1511,19 @@ function setupEventListeners() {
         currentMonday.setDate(currentMonday.getDate() - 7);
         updateWeekDisplay();
         renderSchedule();
-        autoSelectDayForMobile();
+        window.autoSelectDayForMobile?.();
     });
     if (weekNavNext) weekNavNext.addEventListener('click', () => {
         currentMonday.setDate(currentMonday.getDate() + 7);
         updateWeekDisplay();
         renderSchedule();
-        autoSelectDayForMobile();
+        window.autoSelectDayForMobile?.();
     });
     if (weekNavToday) weekNavToday.addEventListener('click', () => {
         currentMonday = getMonday(new Date());
         updateWeekDisplay();
         renderSchedule();
-        autoSelectDayForMobile();
+        window.autoSelectDayForMobile?.();
     });
     
     // 添加项目按钮
@@ -3244,7 +3249,7 @@ function loadApiSettings() {
     if (!readonlyToggle) return;
 
     // Load current setting
-    settingAPI.getSettings().then(settings => {
+    settingAPI.getApiAccessSettings().then(settings => {
         if (typeof settings.apiReadOnly === 'boolean') {
             readonlyToggle.checked = settings.apiReadOnly;
         }
@@ -3308,7 +3313,7 @@ function loadApiSettings() {
         saveBtn.dataset.bound = '1';
         saveBtn.addEventListener('click', async () => {
             try {
-                await settingAPI.saveSettings({ apiReadOnly: readonlyToggle.checked });
+                await settingAPI.saveApiAccessSettings({ apiReadOnly: readonlyToggle.checked });
                 showToast('API 设置已保存', 'success');
             } catch (e) {
                 showToast('保存失败: ' + (e.message || '未知错误'), 'error');
@@ -3317,9 +3322,13 @@ function loadApiSettings() {
     }
 }
 
-function loadWebhookSettings() {
-    const settings = window.__currentSettings || {};
-    const wh = settings.webhook || {};
+async function loadWebhookSettings() {
+    let wh = {};
+    try {
+        wh = await settingAPI.getWebhookConfig();
+    } catch (error) {
+        showToast('Webhook 设置加载失败: ' + (error.message || '未知错误'), 'error');
+    }
     const enabledEl = document.getElementById('webhook-enabled');
     const platformEl = document.getElementById('webhook-platform');
     const urlEl = document.getElementById('webhook-url');
@@ -3343,7 +3352,7 @@ async function saveWebhookSettings() {
         }
     };
     try {
-        await settingAPI.saveSettings(payload);
+        await settingAPI.saveWebhookConfig(payload);
         showToast('Webhook 设置已保存', 'success');
     } catch (err) {
         showToast('保存失败: ' + (err.message || '未知错误'), 'error');
