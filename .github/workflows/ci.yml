@@ -30,6 +30,10 @@ jobs:
       - name: Verify release version consistency
         working-directory: server
         run: npm run version:check
+
+      - name: Verify client dependency graph and assets
+        working-directory: server
+        run: npm run client:check
       
       - name: Run tests
         working-directory: server

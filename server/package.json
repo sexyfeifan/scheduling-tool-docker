@@ -1,6 +1,6 @@
 {
   "name": "server",
-  "version": "3.54.0",
+  "version": "3.55.0",
   "description": "罐头场通告排期Web版后端服务",
   "main": "server.js",
   "scripts": {
@@ -9,6 +9,7 @@
     "test:watch": "vitest",
     "lint": "cd .. && server/node_modules/.bin/eslint server/ client/js/",
     "lint:fix": "cd .. && server/node_modules/.bin/eslint server/ client/js/ --fix",
+    "client:check": "node ../scripts/check-client.mjs",
     "format": "prettier --write \"**/*.js\" \"../client/**/*.js\"",
     "format:check": "prettier --check \"**/*.js\" \"../client/**/*.js\"",
     "version:check": "node ../scripts/check-version.mjs"
@@ -31,7 +32,6 @@
     "express": "^4.21.2",
     "express-rate-limit": "^7.4.1",
     "helmet": "^8.0.0",
-    "html-to-image": "^1.11.13",
     "methods": "^1.1.2",
     "node-cron": "^3.0.3",
     "pino": "^10.3.1",

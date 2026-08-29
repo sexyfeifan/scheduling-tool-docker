@@ -3,7 +3,7 @@
  * v3.22: 静态资源改为网络优先，确保更新及时生效
  */
 
-const CACHE_NAME = 'scheduling-tool-v3.54';
+const CACHE_NAME = 'scheduling-tool-v3.55';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -29,39 +29,11 @@ const STATIC_ASSETS = [
   '/js/modules/filters.js',
   '/js/modules/undo.js',
   '/js/modules/utils.js',
-  '/js/modules/ui.js',
-  '/js/modules/schedule.js',
-  '/js/modules/schedule-card.js',
-  '/js/modules/schedule-notice.js',
-  '/js/modules/schedule-copy.js',
-  '/js/modules/modal.js',
-  '/js/modules/modal-project.js',
-  '/js/modules/modal-export.js',
-  '/js/modules/modal-backup.js',
-  '/js/modules/export.js',
-  '/js/modules/webhook.js',
-  '/js/modules/settings.js',
-  '/js/modules/settings-role.js',
-  '/js/modules/settings-template.js',
-  '/js/modules/clipboard.js',
-  '/js/modules/dragdrop.js',
-  '/js/modules/mobile.js',
-  '/js/modules/sse.js',
-  '/js/modules/heatmap.js',
   '/js/modules/viewSwitcher.js',
   '/js/modules/monthView.js',
   '/js/modules/personnelView.js',
-  '/js/modules/dashboardView.js',
-  '/js/modules/quickAdd.js',
-  '/js/modules/historyPanel.js',
-  '/js/modules/search.js',
-  '/js/modules/clientExport.js',
-  '/js/modules/conflict.js',
-  '/js/modules/keyboardNav.js',
-  '/js/modules/mobileGestures.js',
-  '/js/modules/offlineIndicator.js',
   '/js/modules/animal-icons.js',
-  '/js/modules/validation.js',
+  '/js/modules/animal-select.js',
   '/manifest.json'
 ];
 

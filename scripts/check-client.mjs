@@ -1,0 +1,70 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const clientDir = path.join(root, 'client');
+const modulesDir = path.join(clientDir, 'js', 'modules');
+const entry = path.join(clientDir, 'js', 'main.js');
+const failures = [];
+const visited = new Set();
+const importPattern = /(?:import|export)\s+(?:[^'";]+?\s+from\s+)?['"]([^'"]+)['"]/g;
+
+function relative(filePath) {
+  return path.relative(root, filePath).split(path.sep).join('/');
+}
+
+function visitModule(filePath) {
+  const normalized = path.resolve(filePath);
+  if (visited.has(normalized)) return;
+  if (!fs.existsSync(normalized)) {
+    failures.push(`缺少模块: ${relative(normalized)}`);
+    return;
+  }
+  visited.add(normalized);
+  const source = fs.readFileSync(normalized, 'utf8');
+  for (const match of source.matchAll(importPattern)) {
+    if (!match[1].startsWith('.')) continue;
+    visitModule(path.resolve(path.dirname(normalized), match[1]));
+  }
+}
+
+visitModule(entry);
+
+const moduleFiles = fs.readdirSync(modulesDir)
+  .filter(name => name.endsWith('.js'))
+  .map(name => path.join(modulesDir, name));
+const orphanModules = moduleFiles.filter(filePath => !visited.has(path.resolve(filePath)));
+if (orphanModules.length > 0) {
+  failures.push(`存在未接入入口的模块: ${orphanModules.map(relative).join(', ')}`);
+}
+
+const indexHtml = fs.readFileSync(path.join(clientDir, 'index.html'), 'utf8');
+const localAssets = [...indexHtml.matchAll(/(?:src|href)=["']([^"']+)["']/g)]
+  .map(match => match[1])
+  .filter(value => !/^(?:https?:|data:|#)/.test(value));
+for (const asset of localAssets) {
+  const clean = asset.split(/[?#]/)[0];
+  const target = path.join(clientDir, clean.replace(/^\//, ''));
+  if (!fs.existsSync(target)) failures.push(`index.html 引用了不存在的资源: ${asset}`);
+}
+
+const serviceWorker = fs.readFileSync(path.join(clientDir, 'sw.js'), 'utf8');
+const cacheBlock = serviceWorker.match(/const\s+STATIC_ASSETS\s*=\s*\[([\s\S]*?)\]/);
+if (!cacheBlock) {
+  failures.push('service worker 缺少 STATIC_ASSETS 清单');
+} else {
+  for (const match of cacheBlock[1].matchAll(/['"]([^'"]+)['"]/g)) {
+    const asset = match[1];
+    const clean = asset === '/' ? 'index.html' : asset.replace(/^\//, '');
+    if (!fs.existsSync(path.join(clientDir, clean))) {
+      failures.push(`service worker 缓存了不存在的资源: ${asset}`);
+    }
+  }
+}
+
+if (failures.length > 0) {
+  throw new Error(`前端结构检查失败:\n- ${failures.join('\n- ')}`);
+}
+
+console.log(`前端结构正常: ${visited.size - 1} 个入口依赖模块，${localAssets.length} 个页面资源`);
