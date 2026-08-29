@@ -27,17 +27,6 @@
     background: linear-gradient(90deg, #19c8b9, #6fba2c, #f5c31c, #e05a5a);
 }
 
-/* 右侧装饰图标 */
-.header::after {
-    content: '🏝️';
-    position: absolute;
-    right: 24px;
-    top: 50%;
-    transform: translateY(-50%);
-    font-size: 36px;
-    opacity: 0.25;
-}
-
 .header h1 {
     font-family: 'Nunito', 'Noto Sans SC', sans-serif;
     font-size: 24px;

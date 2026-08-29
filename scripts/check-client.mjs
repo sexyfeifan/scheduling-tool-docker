@@ -41,6 +41,10 @@ if (orphanModules.length > 0) {
 
 const indexHtml = fs.readFileSync(path.join(clientDir, 'index.html'), 'utf8');
 const entryStyles = fs.readFileSync(path.join(clientDir, 'css', 'style.css'), 'utf8');
+const productStyles = fs.readFileSync(path.join(clientDir, 'css', 'product-ui.css'), 'utf8');
+const layoutStyles = fs.readFileSync(path.join(clientDir, 'css', 'layout.css'), 'utf8');
+const themeStyles = fs.readFileSync(path.join(clientDir, 'css', 'theme.css'), 'utf8');
+const viewSwitcher = fs.readFileSync(path.join(modulesDir, 'viewSwitcher.js'), 'utf8');
 const localAssets = [...indexHtml.matchAll(/(?:src|href)=["']([^"']+)["']/g)]
   .map(match => match[1])
   .filter(value => !/^(?:https?:|data:|#)/.test(value));
@@ -56,8 +60,12 @@ const requiredUiMarkers = [
   ['id="mobile-bar-more"', '移动端更多入口']
 ];
 for (const [marker, label] of requiredUiMarkers) {
-  if (!indexHtml.includes(marker)) failures.push(`v3.62 UI 缺少${label}`);
+  if (!indexHtml.includes(marker)) failures.push(`v3.63 UI 缺少${label}`);
 }
+if (!indexHtml.includes('id="mobile-export-image"')) failures.push('移动端更多菜单缺少周视图导出');
+if (!viewSwitcher.includes('BODY_VIEW_CLASSES')) failures.push('视图切换未同步页面级 view 状态');
+if (!productStyles.includes('body.view-week .week-header')) failures.push('桌面周表头缺少按视图显隐约束');
+if ([productStyles, layoutStyles, themeStyles].some(source => source.includes('🏝️'))) failures.push('页面样式仍包含椰子树装饰');
 if (!entryStyles.includes("@import url('product-ui.css')")) {
   failures.push('主样式入口未加载 product-ui.css');
 }

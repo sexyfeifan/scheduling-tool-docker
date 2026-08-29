@@ -1,6 +1,6 @@
 # 罐头场通告排期 — Docker 版本
 
-> 当前版本：**v3.62** | Docker Hub: `sexyfeifan/scheduling-tool:3.62`
+> 当前版本：**v3.63** | Docker Hub: `sexyfeifan/scheduling-tool:3.63`
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/sexyfeifan/scheduling-tool)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
 [![Docker Image Size](https://img.shields.io/docker/image-size/sexyfeifan/scheduling-tool/latest)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
@@ -102,7 +102,7 @@ mkdir -p scheduling-tool && cd scheduling-tool
 cat > docker-compose.yml << 'EOF'
 services:
   scheduling-tool:
-    image: sexyfeifan/scheduling-tool:3.62
+    image: sexyfeifan/scheduling-tool:3.63
     container_name: scheduling-tool
     user: "0:0"
     ports:
@@ -152,7 +152,7 @@ cp .env.example .env
 docker compose up -d
 ```
 
-v3.62 为兼容旧版本由 root 创建的 `data/` 与 `backups/` 目录，镜像和 Compose
+v3.62 起为兼容旧版本由 root 创建的 `data/` 与 `backups/` 目录，镜像和 Compose
 均明确使用 `root (0:0)` 运行。请只挂载应用所需的数据目录，不要额外挂载宿主机敏感路径。
 
 ### 更新到最新版本
@@ -171,7 +171,7 @@ docker buildx create --name multiarch-builder --use
 docker buildx build \
   --platform linux/amd64,linux/arm64 \
   --build-arg BUILD_DATE=$(date +%Y-%m-%d) \
-  -t sexyfeifan/scheduling-tool:3.62 \
+  -t sexyfeifan/scheduling-tool:3.63 \
   -t sexyfeifan/scheduling-tool:latest \
   --push .
 ```

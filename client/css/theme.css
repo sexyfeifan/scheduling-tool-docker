@@ -760,17 +760,6 @@ a:hover {
     animation: animalBounce 0.3s var(--animal-motion-ease);
 }
 
-/* ── 特殊装饰元素 ── */
-.header::after {
-    content: '🏝️';
-    position: absolute;
-    right: 20px;
-    top: 50%;
-    transform: translateY(-50%);
-    font-size: 32px;
-    opacity: 0.3;
-}
-
 /* ── 加载状态 ── */
 .skeleton {
     background: linear-gradient(

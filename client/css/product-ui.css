@@ -1,5 +1,5 @@
 /* ========================================
- * product-ui.css — v3.62 产品化界面层
+ * product-ui.css — v3.63 产品化界面层
  * 保留既有配色，只统一信息层级、间距与响应式行为。
  * 作为最终样式层加载，逐步收敛早期版本的重复规则。
  * ======================================== */
@@ -54,7 +54,12 @@ summary:focus-visible,
     display: flex;
     align-items: center;
     gap: var(--space-1);
-    padding-right: 52px;
+    padding-right: 0;
+}
+
+/* 仅在移动端“更多”面板显示的操作。 */
+.mobile-only-tool {
+    display: none !important;
 }
 
 .product-toolbar {
@@ -201,7 +206,7 @@ summary:focus-visible,
         display: none !important;
     }
 
-    .week-header {
+    body.view-week .week-header {
         display: grid !important;
     }
 
@@ -410,12 +415,6 @@ body.readonly .card-more {
         -webkit-backdrop-filter: none;
     }
 
-    .product-header::after {
-        top: 30px;
-        right: 14px;
-        font-size: 24px;
-    }
-
     .header-title-row {
         flex-wrap: wrap;
         gap: 10px;
@@ -481,6 +480,10 @@ body.readonly .card-more {
     .toolbar-more-menu .btn {
         min-height: var(--touch-target);
         justify-content: center;
+    }
+
+    .toolbar-more-menu .mobile-only-tool {
+        display: flex !important;
     }
 
     .system-status-strip {
@@ -644,4 +647,11 @@ body.readonly .card-more {
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
     }
+}
+
+/* 导出渲染必须是确定状态，不能截取到淡入/悬浮动画的中间帧。 */
+.export-render-root,
+.export-render-root * {
+    animation: none !important;
+    transition: none !important;
 }

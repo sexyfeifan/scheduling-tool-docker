@@ -64,9 +64,13 @@ function getTypeColor(typeName) {
 function getTypeCardColors(typeName) {
     const hex = getTypeColor(typeName);
     const r = parseInt(hex.slice(1,3),16), g = parseInt(hex.slice(3,5),16), b = parseInt(hex.slice(5,7),16);
+    // 页面卡片原本使用半透明底色；导出容器背景不同会让同一颜色变浅。
+    // 预先按页面表面色 #f8f8f0 混合成视觉等价的实色，确保屏幕和 PNG 一致。
+    const surface = { r: 248, g: 248, b: 240 };
+    const blend = (value, base, alpha) => Math.round(value * alpha + base * (1 - alpha));
     return {
-        bg: `rgba(${r},${g},${b},0.12)`,
-        border: `rgba(${r},${g},${b},0.4)`,
+        bg: `rgb(${blend(r, surface.r, 0.12)},${blend(g, surface.g, 0.12)},${blend(b, surface.b, 0.12)})`,
+        border: `rgb(${blend(r, surface.r, 0.4)},${blend(g, surface.g, 0.4)},${blend(b, surface.b, 0.4)})`,
         text: `rgb(${Math.max(0,r-60)},${Math.max(0,g-60)},${Math.max(0,b-60)})`
     };
 }
@@ -85,6 +89,7 @@ const nextWeekBtn = document.getElementById('next-week');
 const currentWeekBtn = document.getElementById('this-week');
 const addProjectBtn = document.getElementById('add-project');
 const exportImageBtn = document.getElementById('export-image');
+const mobileExportImageBtn = document.getElementById('mobile-export-image');
 const settingsBtn = document.getElementById('settings');
 const undoActionBtn = document.getElementById('undo-action');
 const searchProjectsInput = document.getElementById('search-projects');
@@ -829,11 +834,6 @@ async function initApp() {
         document.querySelectorAll('.toolbar .view-btn').forEach(topBtn => {
             topBtn.addEventListener('click', () => {
                 const view = topBtn.id.replace('view-', '');
-                if (view === 'day') {
-                    document.body.classList.add('mobile-day-mode');
-                } else {
-                    document.body.classList.remove('mobile-day-mode');
-                }
                 mobileBottomBar.querySelectorAll('.mobile-bar-btn[data-view]').forEach(b => {
                     b.classList.toggle('active', b.dataset.view === view);
                 });
@@ -981,6 +981,7 @@ function initSVGIcons() {
         'add-project': { icon: 'add', text: ' 新增' },
         'undo-action': { icon: 'undo', text: '' },
         'export-image': { icon: 'export', text: ' 导出' },
+        'mobile-export-image': { icon: 'export', text: ' 导出周视图' },
         'export-week-text': { icon: 'notice', text: ' 通告' },
         'paste-recognition': { icon: 'paste', text: ' 粘贴' },
         'heatmap-btn': { icon: 'heatmap', text: ' 热力图' },
@@ -1537,6 +1538,9 @@ function setupEventListeners() {
     // 导出图片按钮
     if (exportImageBtn) {
         exportImageBtn.addEventListener('click', exportWeekViewAsImage);
+    }
+    if (mobileExportImageBtn) {
+        mobileExportImageBtn.addEventListener('click', exportWeekViewAsImage);
     }
 
     // 粘贴识别按钮
@@ -4486,6 +4490,7 @@ function exportViewAsImage(elementId, title) {
     showToast('正在生成图片...', 'info');
 
     const wrapper = document.createElement('div');
+    wrapper.className = 'export-render-root';
     wrapper.style.cssText = 'position:absolute;top:-9999px;left:0;background:#f8f8f0;padding:24px 40px;';
     const clone = el.cloneNode(true);
     clone.style.width = 'max-content';
@@ -4587,6 +4592,7 @@ function drawScheduleToCanvas() {
 
     // 创建临时DOM
     const tempContainer = document.createElement('div');
+    tempContainer.className = 'export-render-root';
     tempContainer.style.position = 'absolute';
     tempContainer.style.left = '-9999px';
     tempContainer.style.top = '0';
@@ -4660,14 +4666,15 @@ function drawScheduleToCanvas() {
     scheduleContainer.style.display = 'grid';
     scheduleContainer.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
     scheduleContainer.style.minHeight = '600px';
-    scheduleContainer.style.background = '#fafafa';  // 改为不透明浅灰色
+    scheduleContainer.style.background = '#f8f8f0';
 
     for (let i = 0; i < totalDays; i++) {
         const dayColumn = document.createElement('div');
         dayColumn.style.borderRight = (i === totalDays - 1) ? 'none' : '1px solid rgba(0, 0, 0, 0.06)';
         dayColumn.style.padding = cols > 10 ? '8px' : '16px';
         dayColumn.style.minHeight = '600px';
-        dayColumn.style.background = '#ffffff';  // 改为不透明白色
+        // 与页面实际列背景一致，避免半透明元素在白底上合成后变浅。
+        dayColumn.style.background = '#f8f8f0';
 
         const dateStr = formatDate(allDates[i]);
         const projects = scheduleData[dateStr] || [];
@@ -4693,8 +4700,10 @@ function drawScheduleToCanvas() {
                 // 不再用 getComputedStyle 覆盖（detach 元素返回默认值导致颜色丢失）
                 cleanCard.style.width = '100%';
                 cleanCard.style.marginBottom = '8px';
-                cleanCard.style.removeProperty('animation');
-                cleanCard.style.removeProperty('transition');
+                // 删除 inline 属性无法覆盖样式表动画；必须显式禁用，避免
+                // html2canvas 偶发截到淡入动画的半透明中间帧。
+                cleanCard.style.setProperty('animation', 'none', 'important');
+                cleanCard.style.setProperty('transition', 'none', 'important');
 
                 if (cols > 10) {
                     cleanCard.style.fontSize = '11px';

@@ -55,7 +55,7 @@ COPY version.json ../version.json
 COPY --from=frontend /client/ ../client/
 
 # 创建数据目录和备份目录。为兼容旧版本以 root 创建的宿主机挂载目录，
-# v3.62 恢复使用 root 运行；生产部署仍应限制容器 capabilities 与宿主机目录范围。
+# v3.62 起恢复使用 root 运行；生产部署仍应限制容器 capabilities 与宿主机目录范围。
 RUN mkdir -p ../data ../data/.tmp ../backups
 
 USER root
