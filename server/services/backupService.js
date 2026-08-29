@@ -1,7 +1,7 @@
 const fs = require('fs').promises;
 const path = require('path');
 
-const { APP_CREATE_DATE, APP_VERSION, BUILD_DATE } = require('../config');
+const { APP_CREATE_DATE, APP_VERSION, BACKUP_RETENTION_COUNT, BUILD_DATE } = require('../config');
 const logger = require('../logger');
 const { createBackupDocument, inspectBackupDocument } = require('./backupFormat');
 
@@ -24,6 +24,13 @@ function createBackupFolderName(prefix = 'backup') {
 }
 
 function createBackupService(store) {
+  const runtimeStatus = {
+    lastAttemptAt: null,
+    lastSuccessAt: null,
+    lastFailureAt: null,
+    lastError: null
+  };
+
   async function listBackups(prefix = 'backup_') {
     try {
       await fs.access(store.backupDir);
@@ -63,22 +70,40 @@ function createBackupService(store) {
   }
 
   async function createBackup() {
-    await store.ensureBootstrapFiles();
-    const snapshot = await store.createSnapshot();
-    const dirName = createBackupFolderName();
-    const targetDir = path.join(store.backupDir, dirName);
-    const backupFile = path.join(targetDir, 'backup.json');
+    runtimeStatus.lastAttemptAt = new Date().toISOString();
+    try {
+      await store.ensureBootstrapFiles();
+      const snapshot = await store.createSnapshot();
+      const dirName = createBackupFolderName();
+      const targetDir = path.join(store.backupDir, dirName);
+      const backupFile = path.join(targetDir, 'backup.json');
 
-    await fs.mkdir(targetDir, { recursive: true });
-    const document = createBackupDocument(snapshot, { reason: 'scheduled-or-manual' });
-    await fs.writeFile(backupFile, JSON.stringify(document, null, 2), 'utf8');
+      await fs.mkdir(targetDir, { recursive: true });
+      const document = createBackupDocument(snapshot, { reason: 'scheduled-or-manual' });
+      await fs.writeFile(backupFile, JSON.stringify(document, null, 2), 'utf8');
+      await autoCleanupBackups(BACKUP_RETENTION_COUNT);
 
-    // 自动清理：保留最近 20 份备份
-    await autoCleanupBackups(20);
+      runtimeStatus.lastSuccessAt = new Date().toISOString();
+      runtimeStatus.lastFailureAt = null;
+      runtimeStatus.lastError = null;
+      return {
+        backupPath: `/backups/${dirName}/backup.json`,
+        backups: (await listBackups()).slice(0, BACKUP_RETENTION_COUNT)
+      };
+    } catch (error) {
+      runtimeStatus.lastFailureAt = new Date().toISOString();
+      runtimeStatus.lastError = error.message;
+      throw error;
+    }
+  }
 
+  async function getStatus() {
+    const backups = await listBackups();
     return {
-      backupPath: `/backups/${dirName}/backup.json`,
-      backups: (await listBackups()).slice(0, 20)
+      retentionCount: BACKUP_RETENTION_COUNT,
+      backupCount: backups.length,
+      latestBackupAt: backups[0] ? backups[0].time : null,
+      ...runtimeStatus
     };
   }
 
@@ -203,6 +228,7 @@ function createBackupService(store) {
     exportBackupDocument,
     inspectBackupPath,
     listBackups,
+    getStatus,
     resolveBackupFile,
     restoreBackup,
     restorePayload,

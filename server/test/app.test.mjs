@@ -12,18 +12,19 @@ import loggerModule from '../logger.js';
 const { createApp } = appModule;
 const { validateRuntimeConfig } = configModule;
 
-async function createTempApp() {
+async function createTempApp(options = {}) {
   const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'scheduling-tool-'));
   const dataDir = path.join(rootDir, 'data');
   const backupDir = path.join(rootDir, 'backups');
-  const { app, store, stop } = createApp({
-    backupPassword: 'admin-test',
+  const { app, backupService, store, stop } = createApp({
+    ...options,
+    backupPassword: options.backupPassword || 'admin-test',
     dataDir,
     backupDir
   });
 
   await store.ensureBootstrapFiles();
-  return { app, dataDir, rootDir, stop };
+  return { app, backupDir, backupService, dataDir, rootDir, stop, store };
 }
 
 async function cleanup(target) {
@@ -50,8 +51,9 @@ describe('Scheduling Tool API', () => {
 
     expect(response.status).toBe(200);
     expect(response.body.status).toBe('ok');
-    expect(response.body.dataDir).toContain('data');
-    expect(response.body.backupDir).toContain('backups');
+    expect(response.body.version).toBeTruthy();
+    expect(response.body.dataDir).toBeUndefined();
+    expect(response.body.backupDir).toBeUndefined();
   });
 
   it('handles legacy-format data gracefully via API', async () => {
@@ -335,10 +337,10 @@ describe('Scheduling Tool API', () => {
     expect(res.body).toHaveProperty('weekly');
   });
 
-  // ── 健康检查包含计数 ──
-  it('health endpoint reports schedule count', async () => {
+  // ── 管理员诊断包含计数 ──
+  it('keeps public health minimal and exposes counts only in administrator diagnostics', async () => {
     const ctx = await createTempApp();
-    cleanupTargets.push(ctx.rootDir);
+    cleanupTargets.push(ctx);
 
     await request(ctx.app)
       .post('/api/schedules')
@@ -347,8 +349,48 @@ describe('Scheduling Tool API', () => {
       .post('/api/schedules')
       .send({ date: '2026-06-21', projects: [{ name: 'P2', type: '平面' }] });
 
-    const res = await request(ctx.app).get('/api/health');
-    expect(res.body.schedulesCount).toBe(2);
+    const health = await request(ctx.app).get('/api/health').expect(200);
+    expect(health.body.schedulesCount).toBeUndefined();
+
+    await request(ctx.app).get('/api/admin/diagnostics').expect(401);
+    const diagnostics = await request(ctx.app)
+      .get('/api/admin/diagnostics')
+      .set('x-admin-password', 'admin-test')
+      .expect(200);
+    expect(diagnostics.body.data.schedulesCount).toBe(2);
+    expect(diagnostics.body.database.quickCheck).toBe('ok');
+    expect(diagnostics.body.storage.data.path).toBe(ctx.dataDir);
+    expect(diagnostics.body.backups.retentionCount).toBeGreaterThan(0);
+  });
+
+  it('reports readiness without exposing storage paths', async () => {
+    const ctx = await createTempApp();
+    cleanupTargets.push(ctx);
+
+    const ready = await request(ctx.app).get('/api/ready').expect(200);
+    expect(ready.body.status).toBe('ready');
+    expect(ready.body.checks).toEqual({
+      database: 'ok',
+      dataStorage: 'ok',
+      backupStorage: 'ok'
+    });
+    expect(JSON.stringify(ready.body)).not.toContain(ctx.rootDir);
+  });
+
+  it('applies configurable history daily and age retention limits', async () => {
+    const ctx = await createTempApp({ historyDailyLimit: 3, historyRetentionDays: 7 });
+    cleanupTargets.push(ctx);
+    ctx.store.db.prepare(
+      'INSERT INTO history (ts, action, category) VALUES (?, ?, ?)'
+    ).run('2020-01-01T00:00:00.000Z', '旧记录', 'system');
+
+    for (let index = 0; index < 5; index += 1) {
+      ctx.store.appendHistory({ action: `记录${index}`, category: 'system' });
+    }
+
+    const rows = ctx.store.readAllHistory();
+    expect(rows).toHaveLength(3);
+    expect(rows.some(row => row.action === '旧记录')).toBe(false);
   });
 
   // ── 操作历史 ──

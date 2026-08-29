@@ -2,7 +2,15 @@ const path = require('path');
 const fsNative = require('fs');
 const fs = fsNative.promises;
 
-const { APP_CREATE_DATE, APP_VERSION, BACKUP_DIR, DATA_DIR } = require('../config');
+const {
+  APP_CREATE_DATE,
+  APP_VERSION,
+  BACKUP_DIR,
+  DATA_DIR,
+  HISTORY_DAILY_LIMIT,
+  HISTORY_RETENTION_DAYS,
+  SCHEMA_VERSION
+} = require('../config');
 const logger = require('../logger');
 const {
   DEFAULT_SETTINGS,
@@ -16,6 +24,8 @@ function createSqliteStore(options = {}) {
   const dataDir = options.dataDir || DATA_DIR;
   const backupDir = options.backupDir || BACKUP_DIR;
   const dbPath = path.join(dataDir, 'app.db');
+  const historyDailyLimit = Number(options.historyDailyLimit || HISTORY_DAILY_LIMIT);
+  const historyRetentionDays = Number(options.historyRetentionDays || HISTORY_RETENTION_DAYS);
 
   let db = null;
 
@@ -245,12 +255,12 @@ function createSqliteStore(options = {}) {
       const now = new Date();
       const todayStr = now.toISOString().slice(0, 10);
 
-      // 每天最多保留 20 条记录
+      // 控制单日记录上限，防止异常请求持续膨胀数据库。
       const todayCount = getDb().prepare(
         "SELECT COUNT(*) as c FROM history WHERE ts LIKE ?"
       ).get(todayStr + '%').c;
 
-      if (todayCount >= 20) {
+      if (todayCount >= historyDailyLimit) {
         // 删除今天最早的记录，为新记录腾出空间
         const oldest = getDb().prepare(
           "SELECT id FROM history WHERE ts LIKE ? ORDER BY ts ASC LIMIT 1"
@@ -274,9 +284,10 @@ function createSqliteStore(options = {}) {
         user_agent || null
       );
 
-      // 清理 30 天前的旧记录
-      const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
-      getDb().prepare('DELETE FROM history WHERE ts < ?').run(thirtyDaysAgo);
+      const retentionBoundary = new Date(
+        now.getTime() - historyRetentionDays * 24 * 60 * 60 * 1000
+      ).toISOString();
+      getDb().prepare('DELETE FROM history WHERE ts < ?').run(retentionBoundary);
     } catch (err) {
       logger.error(err, 'appendHistory failed');
     }
@@ -375,7 +386,7 @@ function createSqliteStore(options = {}) {
     return snapshot;
   }
 
-  function getHealthStatus() {
+  function getOperationalStatus() {
     const snapshot = createSnapshot({ includeHistory: false });
     return {
       dataDir,
@@ -383,6 +394,81 @@ function createSqliteStore(options = {}) {
       schedulesCount: snapshot.schedules.length,
       templateCount: snapshot.settings.projectTemplates.length,
       shareEnabled: Boolean(snapshot.settings.access && snapshot.settings.access.shareEnabled)
+    };
+  }
+
+  function databaseQuickCheck() {
+    const rows = getDb().pragma('quick_check');
+    return rows.length > 0 && rows.every(row => row.quick_check === 'ok');
+  }
+
+  async function getReadinessStatus() {
+    let database = false;
+    let dataStorage = false;
+    let backupStorage = false;
+    try { database = databaseQuickCheck(); } catch (_) {}
+    try {
+      await fs.access(dataDir, fsNative.constants.R_OK | fsNative.constants.W_OK);
+      dataStorage = true;
+    } catch (_) {}
+    try {
+      await fs.access(backupDir, fsNative.constants.R_OK | fsNative.constants.W_OK);
+      backupStorage = true;
+    } catch (_) {}
+
+    return {
+      ready: database && dataStorage && backupStorage,
+      checks: {
+        database: database ? 'ok' : 'failed',
+        dataStorage: dataStorage ? 'ok' : 'failed',
+        backupStorage: backupStorage ? 'ok' : 'failed'
+      }
+    };
+  }
+
+  async function getDiagnostics() {
+    const snapshot = createSnapshot({ includeHistory: false });
+    const readiness = await getReadinessStatus();
+    const historyCount = getDb().prepare('SELECT COUNT(*) AS count FROM history').get().count;
+    const migrations = getDb().prepare(
+      'SELECT version, description, applied_at AS appliedAt FROM schema_migrations ORDER BY version ASC'
+    ).all();
+
+    async function fileSize(filePath) {
+      try { return (await fs.stat(filePath)).size; } catch (_) { return 0; }
+    }
+
+    async function filesystemStatus(dirPath) {
+      const stats = await fs.statfs(dirPath);
+      return {
+        path: dirPath,
+        freeBytes: stats.bavail * stats.bsize,
+        totalBytes: stats.blocks * stats.bsize
+      };
+    }
+
+    return {
+      readiness,
+      database: {
+        path: dbPath,
+        quickCheck: databaseQuickCheck() ? 'ok' : 'failed',
+        sizeBytes: await fileSize(dbPath),
+        walSizeBytes: await fileSize(`${dbPath}-wal`),
+        schemaVersion: SCHEMA_VERSION,
+        migrations
+      },
+      data: {
+        schedulesCount: snapshot.schedules.length,
+        projectsCount: snapshot.schedules.reduce((sum, schedule) => sum + schedule.projects.length, 0),
+        templatesCount: snapshot.settings.projectTemplates.length,
+        historyCount,
+        historyDailyLimit,
+        historyRetentionDays
+      },
+      storage: {
+        data: await filesystemStatus(dataDir),
+        backups: await filesystemStatus(backupDir)
+      }
     };
   }
 
@@ -401,7 +487,9 @@ function createSqliteStore(options = {}) {
     dbPath,
     get db() { return db; },
     ensureBootstrapFiles,
-    getHealthStatus,
+    getDiagnostics,
+    getOperationalStatus,
+    getReadinessStatus,
     paths: {},
     readSchedules,
     readScheduleByDate,

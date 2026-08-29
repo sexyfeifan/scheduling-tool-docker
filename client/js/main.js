@@ -400,7 +400,7 @@ async function loadAccessSettings() {
 async function loadHealthStatus() {
     try {
         const health = await versionAPI.getHealth();
-        healthBadge.textContent = `系统正常 · ${health.schedulesCount}天排期`;
+        healthBadge.textContent = `系统正常 · v${health.version}`;
         healthBadge.dataset.state = 'ok';
     } catch (error) {
         healthBadge.textContent = '系统状态异常';

@@ -1,6 +1,6 @@
 services:
   scheduling-tool:
-    image: sexyfeifan/scheduling-tool:3.57
+    image: sexyfeifan/scheduling-tool:3.58
     container_name: scheduling-tool
     ports:
       - "3000:3000"
@@ -13,6 +13,9 @@ services:
       - BACKUP_PASSWORD=${BACKUP_PASSWORD:?请先在 .env 中设置至少12位管理员密码}
       - CORS_ORIGINS=${CORS_ORIGINS:-}
       - TRUST_PROXY=${TRUST_PROXY:-}
+      - BACKUP_RETENTION_COUNT=${BACKUP_RETENTION_COUNT:-30}
+      - HISTORY_DAILY_LIMIT=${HISTORY_DAILY_LIMIT:-200}
+      - HISTORY_RETENTION_DAYS=${HISTORY_RETENTION_DAYS:-90}
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]

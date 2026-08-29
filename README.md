@@ -1,6 +1,6 @@
 # 罐头场通告排期 — Docker 版本
 
-> 当前版本：**v3.57** | Docker Hub: `sexyfeifan/scheduling-tool:3.57`
+> 当前版本：**v3.58** | Docker Hub: `sexyfeifan/scheduling-tool:3.58`
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/sexyfeifan/scheduling-tool)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
 [![Docker Image Size](https://img.shields.io/docker/image-size/sexyfeifan/scheduling-tool/latest)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
@@ -100,7 +100,7 @@ mkdir -p scheduling-tool && cd scheduling-tool
 cat > docker-compose.yml << 'EOF'
 services:
   scheduling-tool:
-    image: sexyfeifan/scheduling-tool:3.57
+    image: sexyfeifan/scheduling-tool:3.58
     container_name: scheduling-tool
     ports:
       - "3000:3000"
@@ -113,6 +113,9 @@ services:
       - BACKUP_PASSWORD=${BACKUP_PASSWORD:?请先在 .env 中设置至少12位管理员密码}
       - CORS_ORIGINS=${CORS_ORIGINS:-}
       - TRUST_PROXY=${TRUST_PROXY:-}
+      - BACKUP_RETENTION_COUNT=${BACKUP_RETENTION_COUNT:-30}
+      - HISTORY_DAILY_LIMIT=${HISTORY_DAILY_LIMIT:-200}
+      - HISTORY_RETENTION_DAYS=${HISTORY_RETENTION_DAYS:-90}
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
@@ -162,7 +165,7 @@ docker buildx create --name multiarch-builder --use
 docker buildx build \
   --platform linux/amd64,linux/arm64 \
   --build-arg BUILD_DATE=$(date +%Y-%m-%d) \
-  -t sexyfeifan/scheduling-tool:3.57 \
+  -t sexyfeifan/scheduling-tool:3.58 \
   -t sexyfeifan/scheduling-tool:latest \
   --push .
 ```
@@ -175,13 +178,16 @@ docker buildx build \
 |------|------|
 | `http://localhost:3000` | 主编辑页面 |
 | `http://localhost:3000/canbox` | 移动端只读子页面（需在管理后台启用） |
-| `http://localhost:3000/api/health` | 健康检查 |
+| `http://localhost:3000/api/health` | 公开存活检查 |
+| `http://localhost:3000/api/ready` | 数据库与存储就绪检查 |
 
 ## API 端点
 
 | 端点 | 方法 | 说明 |
 |------|------|------|
 | `/api/health` | GET | 健康检查 |
+| `/api/ready` | GET | 数据库与存储就绪检查 |
+| `/api/admin/diagnostics` | GET | 管理员运行诊断（需管理员密码） |
 | `/api/version` | GET | 版本信息 + BUILD_DATE |
 | `/api/schedules` | GET/POST | 排期 CRUD |
 | `/api/schedules/search` | GET | 搜索排期 |
@@ -225,6 +231,9 @@ docker buildx build \
 | `BACKUP_PASSWORD` | 无，必填 | 管理员密码，至少 12 位；未设置时拒绝启动 |
 | `CORS_ORIGINS` | 空 | 允许的跨域来源，逗号分隔；空表示仅同源 |
 | `TRUST_PROXY` | 空 | 可信反向代理层数/规则；仅在明确使用代理时设置 |
+| `BACKUP_RETENTION_COUNT` | `30` | 自动备份保留份数（1–365） |
+| `HISTORY_DAILY_LIMIT` | `200` | 单日操作历史最多保留条数（1–10000） |
+| `HISTORY_RETENTION_DAYS` | `90` | 操作历史保留天数（1–3650） |
 | `BUILD_DATE` | 自动生成 | 镜像构建日期（Dockerfile ARG 注入）|
 
 ## 数据持久化

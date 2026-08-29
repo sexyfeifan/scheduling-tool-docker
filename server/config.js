@@ -35,6 +35,16 @@ const CORS_ORIGINS = String(process.env.CORS_ORIGINS || '')
   .filter(Boolean);
 const TRUST_PROXY = process.env.TRUST_PROXY || '';
 
+function readPositiveInteger(envName, fallback, maximum) {
+  const parsed = Number.parseInt(process.env[envName] || '', 10);
+  if (!Number.isInteger(parsed) || parsed <= 0) return fallback;
+  return Math.min(parsed, maximum);
+}
+
+const BACKUP_RETENTION_COUNT = readPositiveInteger('BACKUP_RETENTION_COUNT', 30, 365);
+const HISTORY_DAILY_LIMIT = readPositiveInteger('HISTORY_DAILY_LIMIT', 200, 10000);
+const HISTORY_RETENTION_DAYS = readPositiveInteger('HISTORY_RETENTION_DAYS', 90, 3650);
+
 function validateRuntimeConfig(options = {}) {
   const adminPassword = String(options.backupPassword !== undefined ? options.backupPassword : BACKUP_PASSWORD);
   if (!adminPassword) {
@@ -51,9 +61,12 @@ module.exports = {
   BUILD_DATE,
   BACKUP_DIR,
   BACKUP_PASSWORD,
+  BACKUP_RETENTION_COUNT,
   CORS_ORIGINS,
   CLIENT_DIR,
   DATA_DIR,
+  HISTORY_DAILY_LIMIT,
+  HISTORY_RETENTION_DAYS,
   PORT,
   SCHEMA_VERSION,
   TRUST_PROXY,

@@ -88,8 +88,7 @@ function createApp(options = {}) {
   app.use(securityHeaders);
   app.use(pinoHttp({
     logger,
-    serializers: { req: logger.requestSerializer },
-    wrapSerializers: false,
+    serializers: { req: logger.sanitizeRequest },
     autoLogging: { ignore: (req) => req.url === '/events' }
   }));
   app.use(csrfProtection);
@@ -181,7 +180,7 @@ function createApp(options = {}) {
   app.use('/api/schedules/search', createSearchRouter({ store }));
   app.use('/api/schedules/conflicts', createConflictRouter({ store }));
   app.use('/api/statistics', createStatisticsRouter({ store }));
-  app.use('/api', createSystemRouter({ store }));
+  app.use('/api', createSystemRouter({ backupService, requireAdminPassword, store }));
 
   app.use(express.static(CLIENT_DIR));
   app.get('/', (req, res) => res.sendFile(path.join(CLIENT_DIR, 'index.html')));
@@ -230,6 +229,7 @@ function createApp(options = {}) {
     });
     connectedClients = [];
     if (store.db) {
+      try { store.db.pragma('wal_checkpoint(TRUNCATE)'); } catch (_) {}
       try { store.db.close(); } catch (_) {}
     }
   }

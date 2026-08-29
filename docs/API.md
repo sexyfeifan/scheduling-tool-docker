@@ -1,7 +1,7 @@
 # 罐头场通告排期系统 — API 文档
 
-> 版本：v2.59 | Base URL: `/api`  
-> 更新日期：2026-06-20
+> 版本：v3.58 | Base URL: `/api`
+> 更新日期：2026-08-29
 
 ---
 
@@ -44,16 +44,33 @@
 ```json
 {
   "status": "ok",
-  "version": "2.59.0",
+  "version": "3.58",
   "uptimeSeconds": 3600,
-  "startedAt": "2026-06-20T10:00:00.000Z",
-  "dataDir": "/app/data",
-  "backupDir": "/app/backups",
-  "schedulesCount": 15,
-  "templateCount": 3,
-  "shareEnabled": false
+  "startedAt": "2026-08-29T10:00:00.000Z"
 }
 ```
+
+公开响应不会包含数据目录、备份目录或业务数据统计。
+
+### GET /api/ready
+
+数据库和持久化目录就绪检查。无需认证；任一检查失败时返回 `503`。
+
+```json
+{
+  "status": "ready",
+  "version": "3.58",
+  "checks": {
+    "database": "ok",
+    "dataStorage": "ok",
+    "backupStorage": "ok"
+  }
+}
+```
+
+### GET /api/admin/diagnostics
+
+详细运行诊断。必须提供 `x-admin-password`，包含 SQLite 快速一致性、迁移、数据计数、磁盘容量和备份状态。
 
 ### GET /api/version
 

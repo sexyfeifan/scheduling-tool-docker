@@ -1,8 +1,9 @@
 const express = require('express');
 
 const { APP_CREATE_DATE, APP_VERSION, BUILD_DATE } = require('../config');
+const { asyncHandler } = require('../middleware/asyncHandler');
 
-function createSystemRouter({ store }) {
+function createSystemRouter({ backupService, requireAdminPassword, store }) {
   const router = express.Router();
   const startedAt = new Date();
 
@@ -21,6 +22,8 @@ function createSystemRouter({ store }) {
     const base = `${protocol}://${host}`;
     const endpoints = [
       { method: 'GET', path: '/api/health', description: '健康检查（服务状态/运行时间）', auth: '无', perm: 'readonly' },
+      { method: 'GET', path: '/api/ready', description: '就绪检查（数据库/数据目录/备份目录）', auth: '无', perm: 'readonly' },
+      { method: 'GET', path: '/api/admin/diagnostics', description: '运行诊断（数据库/存储/备份/数据统计）', auth: '管理员密码', perm: 'readonly' },
       { method: 'GET', path: '/api/version', description: '版本信息（版本号/构建日期）', auth: '无', perm: 'readonly' },
       { method: 'GET', path: '/api/endpoints', description: 'API 接口列表（本页数据源）', auth: '无', perm: 'readonly' },
       { method: 'GET', path: '/api/schedules', description: '获取排期数据（按日期范围查询）', auth: '无', perm: 'readonly' },
@@ -56,15 +59,37 @@ function createSystemRouter({ store }) {
   });
 
   router.get('/health', (req, res) => {
-    const health = store.getHealthStatus();
     res.json({
       status: 'ok',
       version: APP_VERSION,
       uptimeSeconds: Math.round((Date.now() - startedAt.getTime()) / 1000),
-      startedAt: startedAt.toISOString(),
-      ...health
+      startedAt: startedAt.toISOString()
     });
   });
+
+  router.get('/ready', asyncHandler(async (req, res) => {
+    const readiness = await store.getReadinessStatus();
+    res.status(readiness.ready ? 200 : 503).json({
+      status: readiness.ready ? 'ready' : 'not_ready',
+      version: APP_VERSION,
+      checks: readiness.checks
+    });
+  }));
+
+  router.get('/admin/diagnostics', requireAdminPassword, asyncHandler(async (req, res) => {
+    const [storeDiagnostics, backupStatus] = await Promise.all([
+      store.getDiagnostics(),
+      backupService.getStatus()
+    ]);
+    res.json({
+      status: storeDiagnostics.readiness.ready ? 'ok' : 'degraded',
+      version: APP_VERSION,
+      uptimeSeconds: Math.round((Date.now() - startedAt.getTime()) / 1000),
+      startedAt: startedAt.toISOString(),
+      ...storeDiagnostics,
+      backups: backupStatus
+    });
+  }));
 
   return router;
 }
