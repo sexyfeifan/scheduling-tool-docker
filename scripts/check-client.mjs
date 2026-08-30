@@ -60,9 +60,13 @@ const requiredUiMarkers = [
   ['id="mobile-bar-more"', '移动端更多入口']
 ];
 for (const [marker, label] of requiredUiMarkers) {
-  if (!indexHtml.includes(marker)) failures.push(`v3.65 UI 缺少${label}`);
+  if (!indexHtml.includes(marker)) failures.push(`v3.66 UI 缺少${label}`);
 }
 if (!indexHtml.includes('id="mobile-export-image"')) failures.push('移动端更多菜单缺少周视图导出');
+if (!productStyles.includes('grid-template-columns: repeat(2, minmax(0, 1fr))')) {
+  failures.push('桌面端更多工具未使用 2×2 面板布局');
+}
+if (!productStyles.includes('isolation: isolate')) failures.push('页头未建立独立层叠上下文');
 if (!/<div class="header-primary-actions"[^>]*>[\s\S]*?id="admin-btn"/.test(indexHtml)) {
   failures.push('设置与管理入口未固定在顶部主要操作区');
 }
@@ -74,7 +78,14 @@ const mainSource = fs.readFileSync(entry, 'utf8');
 const apiSource = fs.readFileSync(path.join(modulesDir, 'api.js'), 'utf8');
 if (!apiSource.includes("errorPayload.message || errorPayload.error")) failures.push('API 错误未兼容后端 error 字段');
 if (!apiSource.includes("request('/schedules/batch'")) failures.push('前端 API 未接入排期批量事务接口');
+if (!apiSource.includes("request('/schedules/projects'")) failures.push('前端 API 未接入免密新增项目接口');
 if (!mainSource.includes("action: 'move'")) failures.push('项目拖拽未使用批量移动操作');
+if (!mainSource.includes('moveProjects: (payload) => apiClient.batchSchedules(payload)')) {
+  failures.push('项目移动仍经过编辑密码确认包装');
+}
+if (!mainSource.includes("exportImageBtn.addEventListener('click', exportWeekViewAsImage)")) {
+  failures.push('桌面端周视图导出未直接绑定免密图片导出');
+}
 if (!mainSource.includes('function isScheduleWriteLocked() {\n    return IS_READONLY;')) {
   failures.push('API 写入保护仍在前端锁定正常页面交互');
 }

@@ -22,6 +22,43 @@ function createSchedulesRouter({ store, sendUpdateToClients, requireEditAccess }
     res.json(payload);
   });
 
+  // 新增项目是日常高频操作，不要求编辑密码；API 只读模式仍由全局守卫统一拦截。
+  // 使用独立的追加接口，避免为了新增一个项目而覆盖整天的排期数据。
+  router.post('/projects', (req, res) => {
+    const { date, project } = req.body || {};
+    if (!isValidDateString(date)) {
+      return res.status(400).json({ message: '日期格式无效' });
+    }
+    if (!project || typeof project !== 'object' || Array.isArray(project)) {
+      return res.status(400).json({ message: 'project 必须是对象' });
+    }
+
+    const existing = store.readScheduleByDate(date);
+    const currentProjects = existing ? existing.projects : [];
+    if (currentProjects.length >= 500) {
+      return res.status(409).json({ message: '当天项目数量已达到上限（500）' });
+    }
+
+    const reservedIds = store.readSchedules()
+      .flatMap((schedule) => schedule.projects.map((item) => item.id).filter(Boolean));
+    const normalized = normalizeProjects([{
+      ...project,
+      id: generateId('project')
+    }], { reservedIds });
+    if (!normalized || normalized.length !== 1) {
+      return res.status(400).json({ message: '项目名称不能为空' });
+    }
+
+    const createdProject = normalized[0];
+    const projects = [...currentProjects, createdProject];
+    store.writeScheduleDate(date, existing ? existing.id : generateId('schedule'), projects);
+
+    const detail = `新增 ${date} 项目：${createdProject.name}`;
+    addHistoryRecord(store, req, 'schedule', '新增项目', detail, detail, date);
+    sendUpdateToClients({ type: 'scheduleUpdate', date, projects });
+    res.json({ message: '项目创建成功', date, project: createdProject, projects });
+  });
+
   router.post('/', requireEditAccess, (req, res) => {
     const { date, projects } = req.body || {};
     if (!isValidDateString(date)) {

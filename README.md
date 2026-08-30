@@ -1,6 +1,6 @@
 # 罐头场通告排期 — Docker 版本
 
-> 当前版本：**v3.65** | Docker Hub: `sexyfeifan/scheduling-tool:3.65`
+> 当前版本：**v3.66** | Docker Hub: `sexyfeifan/scheduling-tool:3.66`
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/sexyfeifan/scheduling-tool)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
 [![Docker Image Size](https://img.shields.io/docker/image-size/sexyfeifan/scheduling-tool/latest)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
@@ -20,7 +20,7 @@
 - 日视图（查看单日排期，左右切换日期）
 - 月视图日历（项目/人员模式切换，显示每日排期名称）
 - 人员排期矩阵（按自然月显示，按部门分组，角色颜色标记）
-- 项目添加 / 编辑 / 删除 / 复制
+- 项目添加 / 编辑 / 删除 / 复制（新增与移动免编辑密码确认）
 - 卡片按项目类型鲜艳配色（平面=绿 / 视频=粉 / 直播=蓝 / 试做=紫 / 特殊=橘），支持自定义颜色
 - 项目名单行不换行（响应式字号缩放）
 - 人员姓名每行至多 2 人自动换行对齐
@@ -37,7 +37,7 @@
 
 ### 导出与集成
 
-- 周视图图片导出（html2canvas，预览 + 下载 + 新标签页打开）
+- 周视图图片导出（html2canvas，免密预览 + 下载 + 新标签页打开）
 - 跨周数导出（选择起止日期，完整渲染多周排期）
 - 月视图 / 人员视图图片导出
 - 本周通告文字导出
@@ -64,7 +64,7 @@
 - 移动端日/周视图：日期选择器（7天横向）+ 详情区（大面积卡片展示）
 - 移动端月/人视图：日历/矩阵横向滚动
 - 底部导航栏：日 / 周 / 月 / 人 / 更多
-- 顶部保留新增与预警，导出、通告、粘贴和管理等低频操作统一收纳
+- 顶部保留新增与设置；撤销、预警、热力图和推送按 2×2 面板统一收纳
 - 触摸区域 ≥ 44px，hover 效果禁用
 - iOS Safari 下载兼容 / 新标签页降级
 - viewport-fit=cover / safe-area-inset 适配
@@ -102,7 +102,7 @@ mkdir -p scheduling-tool && cd scheduling-tool
 cat > docker-compose.yml << 'EOF'
 services:
   scheduling-tool:
-    image: sexyfeifan/scheduling-tool:3.65
+    image: sexyfeifan/scheduling-tool:3.66
     container_name: scheduling-tool
     user: "0:0"
     ports:
@@ -171,7 +171,7 @@ docker buildx create --name multiarch-builder --use
 docker buildx build \
   --platform linux/amd64,linux/arm64 \
   --build-arg BUILD_DATE=$(date +%Y-%m-%d) \
-  -t sexyfeifan/scheduling-tool:3.65 \
+  -t sexyfeifan/scheduling-tool:3.66 \
   -t sexyfeifan/scheduling-tool:latest \
   --push .
 ```

@@ -284,9 +284,11 @@ function updateUndoButton() {
 
 const scheduleAPI = {
     getSchedules: (params = {}) => apiClient.getSchedules(params),
+    createProject: (payload) => apiClient.createScheduleProject(payload),
     saveSchedule: (payload) => withEditAccess(() => apiClient.saveSchedule(payload)),
     deleteSchedule: (date) => withEditAccess(() => apiClient.deleteSchedule(date)),
-    batchSchedules: (payload) => withEditAccess(() => apiClient.batchSchedules(payload))
+    batchSchedules: (payload) => withEditAccess(() => apiClient.batchSchedules(payload)),
+    moveProjects: (payload) => apiClient.batchSchedules(payload)
 };
 
 function isScheduleWriteLocked() {
@@ -2304,19 +2306,17 @@ async function saveProject() {
                 }
                 scheduleData[projectDate].push(project);
             }
-        } else {
-            // 添加新项目到指定日期
-            if (!scheduleData[projectDate]) {
-                scheduleData[projectDate] = [];
+
+            // 编辑现有项目仍属于受保护操作。
+            await persistScheduleDate(projectDate);
+            // 如果是跨日期编辑，还要同步源日期，防止源日期残留旧项目
+            if (sourceDate && sourceDate !== projectDate) {
+                await persistScheduleDate(sourceDate);
             }
-            scheduleData[projectDate].push(project);
-        }
-        
-        // 保存目标日期
-        await persistScheduleDate(projectDate);
-        // 如果是跨日期编辑，还要同步源日期，防止源日期残留旧项目
-        if (sourceDate && sourceDate !== projectDate) {
-            await persistScheduleDate(sourceDate);
+        } else {
+            // 新增使用追加式免密接口，服务器会生成全局唯一 ID 并返回当天完整数据。
+            const result = await scheduleAPI.createProject({ date: projectDate, project });
+            scheduleData[projectDate] = result.projects;
         }
         
         // 关闭模态框并重新渲染
@@ -4427,7 +4427,7 @@ async function handleDrop(e) {
                 const project = scheduleData[srcDate][srcIndex];
                 if (!project || !project.id) throw new Error('项目缺少稳定 ID，请刷新页面后重试');
 
-                const result = await scheduleAPI.batchSchedules({
+                const result = await scheduleAPI.moveProjects({
                     action: 'move',
                     projectIds: [project.id],
                     params: { targetDate }
@@ -4526,7 +4526,7 @@ async function moveProjectToDate(srcDate, srcIndex, targetDate, sheetEl, cardEl)
     try {
         const project = scheduleData[srcDate][srcIndex];
         if (!project || !project.id) throw new Error('项目缺少稳定 ID，请刷新页面后重试');
-        const result = await scheduleAPI.batchSchedules({
+        const result = await scheduleAPI.moveProjects({
             action: 'move',
             projectIds: [project.id],
             params: { targetDate }

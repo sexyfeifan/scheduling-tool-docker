@@ -99,6 +99,10 @@ export function createApiClient({
             method: 'POST',
             body: JSON.stringify(payload)
         }),
+        createScheduleProject: (payload) => request('/schedules/projects', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+        }),
         deleteSchedule: (date) => request(`/schedules/${date}`, {
             method: 'DELETE'
         }),

@@ -270,6 +270,50 @@ describe.sequential('Scheduling Tool API', () => {
     expect(res.status).toBe(200);
   });
 
+  it('allows creating and moving projects without edit-password confirmation while protecting other mutations', async () => {
+    const ctx = await createTempApp();
+    cleanupTargets.push(ctx);
+
+    await request(ctx.app)
+      .post('/api/settings/access')
+      .set('x-admin-password', 'admin-test')
+      .send({ editPassword: 'secret123' })
+      .expect(200);
+
+    const created = await request(ctx.app)
+      .post('/api/schedules/projects')
+      .send({
+        date: '2026-06-21',
+        project: { name: '免密新增项目', type: '视频', status: '已确认' }
+      })
+      .expect(200);
+    expect(created.body.project.name).toBe('免密新增项目');
+    expect(created.body.project.id).toMatch(/^project_/);
+
+    await request(ctx.app)
+      .post('/api/schedules/batch')
+      .send({
+        action: 'move',
+        projectIds: [created.body.project.id],
+        params: { targetDate: '2026-06-22' }
+      })
+      .expect(200);
+
+    const schedules = await request(ctx.app).get('/api/schedules').expect(200);
+    expect(schedules.body['2026-06-21']).toBeUndefined();
+    expect(schedules.body['2026-06-22'][0].id).toBe(created.body.project.id);
+
+    await request(ctx.app)
+      .post('/api/schedules')
+      .send({ date: '2026-06-22', projects: [{ ...created.body.project, name: '未授权编辑' }] })
+      .expect(401);
+
+    await request(ctx.app)
+      .post('/api/schedules/batch')
+      .send({ action: 'delete', projectIds: [created.body.project.id] })
+      .expect(401);
+  });
+
   // ── 版本信息 ──
   it('returns version information', async () => {
     const ctx = await createTempApp();
@@ -475,6 +519,16 @@ describe.sequential('Scheduling Tool API', () => {
       error: 'API 只读模式已启用，不允许写入操作'
     });
     expect(blocked.body.hint).toContain('关闭只读模式');
+
+    await request(ctx.app)
+      .post('/api/schedules/projects')
+      .send({ date: '2026-08-30', project: { name: '只读模式禁止免密新增' } })
+      .expect(403);
+
+    await request(ctx.app)
+      .post('/api/schedules/batch')
+      .send({ action: 'move', projectIds: ['project_missing'], params: { targetDate: '2026-08-30' } })
+      .expect(403);
 
     await request(ctx.app)
       .post('/api/schedules')

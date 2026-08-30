@@ -3,7 +3,7 @@
  * v3.22: 静态资源改为网络优先，确保更新及时生效
  */
 
-const CACHE_NAME = 'scheduling-tool-v3.65';
+const CACHE_NAME = 'scheduling-tool-v3.66';
 const STATIC_ASSETS = [
   '/',
   '/index.html',

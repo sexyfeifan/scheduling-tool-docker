@@ -53,4 +53,26 @@ describe('browser API client', () => {
       params: { targetDate: '2026-08-31' }
     });
   });
+
+  it('uses the append-only endpoint for creating a project', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      date: '2026-08-31',
+      project: { id: 'project_created', name: '新增项目' },
+      projects: [{ id: 'project_created', name: '新增项目' }]
+    }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' }
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const client = createApiClient({ baseUrl: '/api' });
+    await client.createScheduleProject({
+      date: '2026-08-31',
+      project: { name: '新增项目' }
+    });
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/schedules/projects');
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'POST' });
+  });
 });

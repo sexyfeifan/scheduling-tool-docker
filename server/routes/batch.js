@@ -10,7 +10,13 @@ const { isValidDateString, generateId } = require('../utils/normalize');
 function createBatchRouter({ requireEditAccess, sendUpdateToClients, store }) {
   const router = express.Router();
 
-  router.post('/', requireEditAccess, (req, res) => {
+  function requireBatchEditAccess(req, res, next) {
+    // 移动卡片只改变日期归属，是日常高频操作；其余批量修改仍需要编辑密码。
+    if (req.body && req.body.action === 'move') return next();
+    return requireEditAccess(req, res, next);
+  }
+
+  router.post('/', requireBatchEditAccess, (req, res) => {
     try {
       const { action, projectIds, params } = req.body || {};
 

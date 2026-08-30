@@ -1,6 +1,6 @@
 # 罐头场通告排期系统 — API 文档
 
-> 版本：v3.65 | Base URL: `/api`
+> 版本：v3.66 | Base URL: `/api`
 > 更新日期：2026-08-30
 
 ---
@@ -27,8 +27,10 @@
 | `x-edit-password` | 编辑密码 |
 
 - **只读接口**（GET）通常不需要密码
-- **写入接口**（POST/PUT/DELETE）需要编辑密码
+- **新增项目与移动项目**不需要编辑密码，图片导出也不需要密码
+- **编辑、删除及其他写入接口**需要编辑密码
 - **管理接口**（访问设置、备份列表）需要管理员密码
+- **全局写入保护（维护模式）**开启时仍会阻止新增和移动；管理员请求可恢复访问
 
 密码验证失败返回 `401 Unauthorized`。
 
@@ -44,7 +46,7 @@
 ```json
 {
   "status": "ok",
-  "version": "3.65",
+  "version": "3.66",
   "uptimeSeconds": 3600,
   "startedAt": "2026-08-29T10:00:00.000Z"
 }
@@ -59,7 +61,7 @@
 ```json
 {
   "status": "ready",
-  "version": "3.65",
+  "version": "3.66",
   "checks": {
     "database": "ok",
     "dataStorage": "ok",
@@ -79,7 +81,7 @@
 **响应：**
 ```json
 {
-  "version": "3.65",
+  "version": "3.66",
   "createDate": "2026-01-01",
   "buildDate": "2026-06-20"
 }
@@ -177,9 +179,44 @@
 | 401 | 编辑密码错误 |
 | 403 | API 只读模式已启用；响应包含 `code: API_READ_ONLY` 与关闭位置提示 |
 
+### POST /api/schedules/projects
+
+向指定日期追加一个新项目。无需编辑密码；服务器会生成全局唯一项目 ID，并返回当天的完整项目列表。
+
+**请求体：**
+
+```json
+{
+  "date": "2026-06-20",
+  "project": {
+    "name": "项目名称",
+    "type": "视频",
+    "location": "棚A",
+    "startTime": "09:00"
+  }
+}
+```
+
+**响应：**
+
+```json
+{
+  "message": "项目创建成功",
+  "date": "2026-06-20",
+  "project": { "id": "project_abc123", "name": "项目名称" },
+  "projects": [{ "id": "project_abc123", "name": "项目名称" }]
+}
+```
+
+维护模式开启时返回 `403 API_READ_ONLY`。
+
 ### POST /api/schedules/batch
 
 按稳定项目 ID 在单个数据库事务中批量删除、移动或更新状态。页面拖拽移动使用此接口，避免跨日期分别保存造成部分成功。
+
+- `action: "move"`：无需编辑密码
+- `action: "delete"`、`action: "updateStatus"`：需要编辑密码
+- 维护模式开启时，所有动作仍会返回 `403 API_READ_ONLY`
 
 **移动请求：**
 

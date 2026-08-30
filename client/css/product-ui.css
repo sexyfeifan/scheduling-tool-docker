@@ -1,5 +1,5 @@
 /* ========================================
- * product-ui.css — v3.65 产品化界面层
+ * product-ui.css — v3.66 产品化界面层
  * 保留既有配色，只统一信息层级、间距与响应式行为。
  * 作为最终样式层加载，逐步收敛早期版本的重复规则。
  * ======================================== */
@@ -21,6 +21,9 @@ summary:focus-visible,
 }
 
 .product-header {
+    position: relative;
+    z-index: 200;
+    isolation: isolate;
     padding: 18px 24px;
     margin-bottom: 12px;
     overflow: visible;
@@ -117,7 +120,7 @@ summary:focus-visible,
 
 .toolbar-more {
     position: relative;
-    z-index: 30;
+    z-index: 210;
 }
 
 .toolbar-more > summary {
@@ -139,10 +142,12 @@ summary:focus-visible,
     position: absolute;
     top: calc(100% + 8px);
     right: 0;
-    width: 190px;
-    padding: 8px;
+    z-index: 220;
+    width: 294px;
+    padding: 10px;
     display: grid;
-    gap: 6px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
     border: 2px solid rgba(170, 166, 157, 0.28);
     border-radius: 18px;
     background: rgba(248, 248, 240, 0.98);
@@ -153,8 +158,13 @@ summary:focus-visible,
 
 .toolbar-more-menu .btn {
     width: 100%;
-    justify-content: flex-start;
+    min-height: 46px;
+    justify-content: center;
     box-shadow: none;
+}
+
+.toolbar-more-menu .btn:hover {
+    transform: translateY(-1px);
 }
 
 .product-toolbar .ac-datetime {
@@ -512,6 +522,7 @@ body.readonly .card-more {
 
     .toolbar-more-menu .mobile-only-tool {
         display: flex !important;
+        grid-column: 1 / -1;
     }
 
     .system-status-strip {
