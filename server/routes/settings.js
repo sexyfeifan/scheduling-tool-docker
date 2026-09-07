@@ -41,22 +41,28 @@ function createSettingsRouter({ baseUrlFromRequest, requireAdminPassword, requir
 
   router.post('/access', requireAdminPassword, (req, res) => {
     const settings = store.readSettings();
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const currentAccess = settings.access || {};
     const access = normalizeAccessConfig({
-      ...settings.access,
-      shareEnabled: req.body && req.body.shareEnabled,
-      shareToken: req.body && Object.prototype.hasOwnProperty.call(req.body, 'shareToken')
-        ? req.body.shareToken
-        : settings.access && settings.access.shareToken,
-      sharePath: req.body && req.body.sharePath
+      ...currentAccess,
+      shareEnabled: Object.prototype.hasOwnProperty.call(body, 'shareEnabled')
+        ? body.shareEnabled
+        : currentAccess.shareEnabled,
+      shareToken: Object.prototype.hasOwnProperty.call(body, 'shareToken')
+        ? body.shareToken
+        : currentAccess.shareToken,
+      sharePath: Object.prototype.hasOwnProperty.call(body, 'sharePath')
+        ? body.sharePath
+        : currentAccess.sharePath
     });
 
-    if (req.body && typeof req.body.editPassword === 'string') {
-      if (req.body.editPassword && req.body.editPassword.length < 8) {
+    if (body.clearEditPassword === true) {
+      access.editPasswordHash = '';
+    } else if (typeof body.editPassword === 'string' && body.editPassword) {
+      if (body.editPassword.length < 8) {
         return res.status(400).json({ message: '编辑密码至少需要 8 个字符' });
       }
-      access.editPasswordHash = req.body.editPassword
-        ? hashPassword(req.body.editPassword)
-        : '';
+      access.editPasswordHash = hashPassword(body.editPassword);
     }
 
     const nextSettings = { ...settings, access };

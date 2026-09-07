@@ -1,6 +1,6 @@
 # 罐头场通告排期系统 — API 文档
 
-> 版本：v3.67 | Base URL: `/api`
+> 版本：v3.68 | Base URL: `/api`
 > 更新日期：2026-09-08
 
 ---
@@ -47,7 +47,7 @@
 ```json
 {
   "status": "ok",
-  "version": "3.67",
+  "version": "3.68",
   "uptimeSeconds": 3600,
   "startedAt": "2026-08-29T10:00:00.000Z"
 }
@@ -62,7 +62,7 @@
 ```json
 {
   "status": "ready",
-  "version": "3.67",
+  "version": "3.68",
   "checks": {
     "database": "ok",
     "dataStorage": "ok",
@@ -82,7 +82,7 @@
 **响应：**
 ```json
 {
-  "version": "3.67",
+  "version": "3.68",
   "createDate": "2026-01-01",
   "buildDate": "2026-06-20"
 }
@@ -355,16 +355,20 @@
 
 ### POST /api/settings/access
 
-更新访问控制设置。需要管理员密码。
+部分更新访问控制设置。需要管理员密码。未提交字段保持原值；空的 `editPassword` 不会清除现有密码。
 
-**请求体：**
+**保存分享设置：**
 ```json
 {
   "shareEnabled": true,
-  "shareToken": "my-token",
-  "editPassword": "new-password"
+  "sharePath": "canbox",
+  "shareToken": "my-token"
 }
 ```
+
+`shareToken` 可以为空字符串，表示公开只读访问。设置新的编辑密码时仅提交
+`{ "editPassword": "new-password" }`；清除编辑密码必须明确提交
+`{ "clearEditPassword": true }`。
 
 **响应：**
 ```json

@@ -627,14 +627,19 @@ describe.sequential('Scheduling Tool API', () => {
     expect(rejectedWrite.body.code).toBe('SHARE_READ_ONLY');
   });
 
-  it('keeps a configured share token when access settings are saved without replacing it', async () => {
+  it('keeps configured credentials when unrelated access settings are saved', async () => {
     const ctx = await createTempApp();
     cleanupTargets.push(ctx);
 
     await request(ctx.app)
       .post('/api/settings/access')
       .set('x-admin-password', 'admin-test')
-      .send({ shareEnabled: true, sharePath: 'team-board', shareToken: 'stable-secret' })
+      .send({
+        editPassword: 'stable-editor-password',
+        shareEnabled: true,
+        sharePath: 'team-board',
+        shareToken: 'stable-secret'
+      })
       .expect(200);
 
     const updated = await request(ctx.app)
@@ -644,8 +649,39 @@ describe.sequential('Scheduling Tool API', () => {
       .expect(200);
 
     expect(updated.body.access.shareUrl).toContain('/team-board?token=stable-secret');
+    expect(updated.body.access.editPasswordEnabled).toBe(true);
+    await request(ctx.app)
+      .post('/api/settings/access')
+      .set('x-admin-password', 'admin-test')
+      .send({ editPassword: '' })
+      .expect(200)
+      .expect(({ body }) => expect(body.access.editPasswordEnabled).toBe(true));
     await request(ctx.app)
       .get('/api/share/bootstrap?path=team-board&token=stable-secret')
+      .expect(200);
+  });
+
+  it('clears the edit password only through an explicit clear action', async () => {
+    const ctx = await createTempApp();
+    cleanupTargets.push(ctx);
+
+    await request(ctx.app)
+      .post('/api/settings/access')
+      .set('x-admin-password', 'admin-test')
+      .send({ editPassword: 'editor-password' })
+      .expect(200)
+      .expect(({ body }) => expect(body.access.editPasswordEnabled).toBe(true));
+
+    await request(ctx.app)
+      .post('/api/settings/access')
+      .set('x-admin-password', 'admin-test')
+      .send({ clearEditPassword: true })
+      .expect(200)
+      .expect(({ body }) => expect(body.access.editPasswordEnabled).toBe(false));
+
+    await request(ctx.app)
+      .post('/api/schedules')
+      .send({ date: '2026-09-08', projects: [{ name: '清除密码后可编辑', type: '平面' }] })
       .expect(200);
   });
 

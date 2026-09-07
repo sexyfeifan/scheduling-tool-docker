@@ -1,6 +1,6 @@
 # 罐头场通告排期 — Docker 版本
 
-> 当前版本：**v3.67** | Docker Hub: `sexyfeifan/scheduling-tool:3.67`
+> 当前版本：**v3.68** | Docker Hub: `sexyfeifan/scheduling-tool:3.68`
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/sexyfeifan/scheduling-tool)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
 [![Docker Image Size](https://img.shields.io/docker/image-size/sexyfeifan/scheduling-tool/latest)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
@@ -48,8 +48,9 @@
 ### 管理功能
 
 - 管理员密码验证
-- 编辑密码保护
+- 编辑密码保护（独立保存与明确清除，不会被分享设置意外覆盖）
 - 独立只读工作台（`/canbox`，日/周/月/人员视图、实时同步、搜索、筛选、打印与图片导出）
+- 可选分享令牌（支持公开只读、随机生成令牌及一键清除保护）
 - 数据备份 / 恢复（服务端备份 + 本地文件导入导出）
 - 操作历史记录
 - 动态职能管理（单选 / 多选 radio 切换）
@@ -102,7 +103,7 @@ mkdir -p scheduling-tool && cd scheduling-tool
 cat > docker-compose.yml << 'EOF'
 services:
   scheduling-tool:
-    image: sexyfeifan/scheduling-tool:3.67
+    image: sexyfeifan/scheduling-tool:3.68
     container_name: scheduling-tool
     user: "0:0"
     ports:
@@ -171,7 +172,7 @@ docker buildx create --name multiarch-builder --use
 docker buildx build \
   --platform linux/amd64,linux/arm64 \
   --build-arg BUILD_DATE=$(date +%Y-%m-%d) \
-  -t sexyfeifan/scheduling-tool:3.67 \
+  -t sexyfeifan/scheduling-tool:3.68 \
   -t sexyfeifan/scheduling-tool:latest \
   --push .
 ```
@@ -295,13 +296,15 @@ node scripts/verify-database-upgrade.mjs /path/to/app.db
 - **iPad 横屏**: 1024-1199px 紧凑样式（字号/间距缩小，7 列完整显示）
 - **CSS 控制**: `body.mobile-device` + `body.view-xxx` class 控制各视图元素显隐
 
-#### 🔗 只读分享子页面
+#### 🔗 独立只读页面
 - **路径**: `/canbox`（管理员可自定义）
-- **控制**: 管理后台可开关 + 设置路径
+- **控制**: 管理后台可开关、设置路径，并选择公开访问或令牌保护
 - **独立界面**: 不加载主工作台和任何编辑、设置、备份或推送入口
 - **展示视图**: 日 / 周 / 月 / 人员排期，支持搜索、状态筛选、详情、打印和图片导出
 - **实时同步**: 通过专用只读 SSE 接收更新通知，自动刷新权威数据
-- **访问保护**: 可配置分享令牌，页面和数据均禁止缓存与搜索引擎索引
+- **访问保护**: 令牌完全可选；开启后可随机生成、显示或重新生成，关闭后地址无需令牌
+- **权限隔离**: 编辑密码与分享设置独立保存，未提交字段保持原值
+- **隐私控制**: 页面和数据均禁止缓存与搜索引擎索引
 
 #### 🏗️ 基础设施
 - **SW 缓存**: 网络优先策略，确保更新及时生效，缓存名随版本更新

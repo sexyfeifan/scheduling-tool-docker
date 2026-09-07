@@ -620,34 +620,81 @@
 
                 <!-- 访问控制标签页 -->
                 <div id="admin-tab-access" class="admin-tab-panel" style="display: none;">
-                    <div class="access-section">
-                        <h4>编辑权限</h4>
-                        <div class="form-group">
-                            <label for="edit-password-setting">编辑密码:</label>
-                            <input type="password" id="edit-password-setting" placeholder="留空表示关闭编辑密码">
-                            <p>设置后，编辑、删除、恢复等受保护操作需要先输入编辑密码；新增与移动保持免确认。</p>
-                        </div>
-                    </div>
-                    <hr style="border: none; border-top: 1px solid rgba(0,0,0,0.08); margin: 20px 0;">
-                    <div class="access-section">
-                        <h4>只读分享</h4>
-                        <div class="form-group">
-                            <label class="animal-switch" style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-                                <input type="checkbox" id="share-enabled-setting" class="switch-input">
-                                <span class="switch"><span class="handle"></span></span>
-                                <span class="animal-switch-label">启用只读分享子页面</span>
-                            </label>
-                        </div>
-                        <div class="form-group">
-                            <label for="share-path-setting">子页面路径:</label>
-                            <input type="text" id="share-path-setting" placeholder="canbox" value="canbox">
-                            <p>访问地址为 <code>http://你的域名:3000/<strong id="share-path-preview">canbox</strong></code></p>
-                        </div>
-                        <div class="form-group">
-                            <button id="save-access-settings" class="btn primary">保存访问设置</button>
-                            <button id="copy-share-link" class="btn" type="button">复制分享链接</button>
-                            <p id="share-link-display" class="share-link-display">分享链接尚未启用</p>
-                        </div>
+                    <div class="access-control-layout">
+                        <section class="access-card" aria-labelledby="edit-access-title">
+                            <div class="access-card-header">
+                                <div>
+                                    <span class="access-card-kicker">编辑端</span>
+                                    <h3 id="edit-access-title">编辑权限</h3>
+                                </div>
+                                <span id="edit-password-status" class="access-status-badge">未启用</span>
+                            </div>
+                            <p class="access-card-summary">保护编辑、删除和数据恢复操作。新增项目与移动卡片仍保持免确认。</p>
+                            <div class="form-group">
+                                <label for="edit-password-setting">设置新的编辑密码</label>
+                                <input type="password" id="edit-password-setting" minlength="8" autocomplete="new-password" placeholder="输入至少 8 位新密码">
+                                <p class="hint-text">输入框留空不会改变当前密码；关闭保护请使用“清除编辑密码”。</p>
+                            </div>
+                            <div class="access-card-actions">
+                                <button id="save-edit-password" class="btn primary" type="button">保存编辑密码</button>
+                                <button id="clear-edit-password" class="btn danger-outline" type="button">清除编辑密码</button>
+                            </div>
+                        </section>
+
+                        <section class="access-card access-card-share" aria-labelledby="share-access-title">
+                            <div class="access-card-header">
+                                <div>
+                                    <span class="access-card-kicker">访客端</span>
+                                    <h3 id="share-access-title">独立只读页面</h3>
+                                </div>
+                                <label class="animal-switch access-master-switch">
+                                    <input type="checkbox" id="share-enabled-setting" class="switch-input">
+                                    <span class="switch"><span class="handle"></span></span>
+                                    <span class="animal-switch-label">启用分享</span>
+                                </label>
+                            </div>
+                            <p class="access-card-summary">访客可以查看日、周、月和人员排期，但页面没有新增、编辑、移动或设置入口。</p>
+
+                            <div class="access-field-grid">
+                                <div class="form-group">
+                                    <label for="share-path-setting">只读访问路径</label>
+                                    <div class="access-prefix-input">
+                                        <span>/</span>
+                                        <input type="text" id="share-path-setting" maxlength="40" spellcheck="false" autocomplete="off" placeholder="canbox" value="canbox">
+                                    </div>
+                                    <p class="hint-text">仅支持字母、数字、短横线和下划线。</p>
+                                </div>
+
+                                <div class="form-group access-token-setting">
+                                    <label class="animal-switch access-token-switch">
+                                        <input type="checkbox" id="share-token-enabled-setting" class="switch-input">
+                                        <span class="switch"><span class="handle"></span></span>
+                                        <span class="animal-switch-label">使用访问令牌保护</span>
+                                    </label>
+                                    <div id="share-token-controls" class="access-token-controls" hidden>
+                                        <div class="access-token-input-row">
+                                            <input type="password" id="share-token-setting" maxlength="80" spellcheck="false" autocomplete="new-password" placeholder="输入或生成访问令牌">
+                                            <button id="toggle-share-token" class="btn compact-btn" type="button" aria-label="显示访问令牌">显示</button>
+                                            <button id="generate-share-token" class="btn compact-btn" type="button">重新生成</button>
+                                        </div>
+                                        <p class="hint-text">令牌会包含在分享链接中。重新生成后，旧链接立即失效。</p>
+                                    </div>
+                                    <p id="public-share-warning" class="access-warning">当前为公开只读：任何知道此地址的人都可以查看全部排期。</p>
+                                </div>
+                            </div>
+
+                            <div class="share-link-preview" aria-live="polite">
+                                <div>
+                                    <span id="share-link-label" class="share-link-label">当前分享地址</span>
+                                    <code id="share-link-display">分享链接尚未启用</code>
+                                </div>
+                                <button id="copy-share-link" class="btn" type="button">复制链接</button>
+                            </div>
+
+                            <div class="access-card-actions">
+                                <button id="save-access-settings" class="btn primary" type="button">保存分享设置</button>
+                            </div>
+                        </section>
                     </div>
                 </div>
 

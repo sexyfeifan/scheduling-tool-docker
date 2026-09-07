@@ -91,7 +91,11 @@ if (/method\s*:\s*['"](?:POST|PUT|PATCH|DELETE)/.test(readonlySource)) {
 const requiredUiMarkers = [
   ['id="toolbar-more"', '更多工具菜单'],
   ['class="system-status-strip"', '系统状态条'],
-  ['id="mobile-bar-more"', '移动端更多入口']
+  ['id="mobile-bar-more"', '移动端更多入口'],
+  ['id="share-token-enabled-setting"', '分享令牌保护开关'],
+  ['id="share-token-setting"', '分享令牌输入框'],
+  ['id="save-edit-password"', '独立编辑密码保存按钮'],
+  ['id="clear-edit-password"', '明确的编辑密码清除按钮']
 ];
 for (const [marker, label] of requiredUiMarkers) {
   if (!indexHtml.includes(marker)) failures.push(`产品化 UI 缺少${label}`);
@@ -126,6 +130,15 @@ if (!mainSource.includes('function isScheduleWriteLocked() {\n    return IS_READ
 if (productStyles.includes('body.api-readonly .card-more')) failures.push('API 写入保护仍会隐藏卡片复制菜单');
 if (!mainSource.includes("querySelectorAll('.card-more, .card-actions, .delete-btn, .copy-btn')")) {
   failures.push('图片导出未移除完整卡片操作菜单');
+}
+if (!mainSource.includes("saveAccessSettings({ clearEditPassword: true })")) {
+  failures.push('编辑密码缺少明确清除操作');
+}
+if (!mainSource.includes("shareToken: form.tokenEnabled ? form.token : ''")) {
+  failures.push('分享设置未显式保存公开/令牌保护模式');
+}
+if (!mainSource.includes("showToast('请输入新的编辑密码；留空不会修改当前密码'")) {
+  failures.push('编辑密码留空仍可能被误认为清除操作');
 }
 if (!entryStyles.includes("@import url('product-ui.css')")) {
   failures.push('主样式入口未加载 product-ui.css');

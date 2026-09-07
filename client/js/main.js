@@ -135,11 +135,21 @@ const exportDataBtn = document.getElementById('export-data');
 const importDataBtn = document.getElementById('import-data');
 const importFileInput = document.getElementById('import-file');
 const saveAccessSettingsBtn = document.getElementById('save-access-settings');
+const saveEditPasswordBtn = document.getElementById('save-edit-password');
+const clearEditPasswordBtn = document.getElementById('clear-edit-password');
 const copyShareLinkBtn = document.getElementById('copy-share-link');
 const shareEnabledSetting = document.getElementById('share-enabled-setting');
 const sharePathSetting = document.getElementById('share-path-setting');
+const shareTokenEnabledSetting = document.getElementById('share-token-enabled-setting');
+const shareTokenSetting = document.getElementById('share-token-setting');
+const shareTokenControls = document.getElementById('share-token-controls');
+const publicShareWarning = document.getElementById('public-share-warning');
+const toggleShareTokenBtn = document.getElementById('toggle-share-token');
+const generateShareTokenBtn = document.getElementById('generate-share-token');
 const editPasswordSetting = document.getElementById('edit-password-setting');
+const editPasswordStatus = document.getElementById('edit-password-status');
 const shareLinkDisplay = document.getElementById('share-link-display');
+const shareLinkLabel = document.getElementById('share-link-label');
 
 // 日期选择器元素
 const datePickerModal = document.getElementById('date-picker-modal');
@@ -205,6 +215,7 @@ let accessSettings = {
     shareToken: '',
     shareUrl: ''
 };
+let shareSettingsDirty = false;
 let filterState = createDefaultFilters();
 let roleCategories = [];
 const undoManager = createUndoManager();
@@ -409,18 +420,66 @@ async function undoLastChange() {
     showToast(`已撤销：${snapshot.label}`, 'success');
 }
 
+function createShareToken() {
+    const bytes = new Uint8Array(18);
+    window.crypto.getRandomValues(bytes);
+    return Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('');
+}
+
+function readShareForm() {
+    const rawPath = sharePathSetting ? sharePathSetting.value.trim() : 'canbox';
+    const path = rawPath || 'canbox';
+    const tokenEnabled = Boolean(shareTokenEnabledSetting && shareTokenEnabledSetting.checked);
+    return {
+        enabled: Boolean(shareEnabledSetting && shareEnabledSetting.checked),
+        path,
+        tokenEnabled,
+        token: tokenEnabled && shareTokenSetting ? shareTokenSetting.value.trim() : ''
+    };
+}
+
+function buildSharePreviewUrl() {
+    const form = readShareForm();
+    if (!form.enabled) return '';
+    const query = form.token ? `?token=${encodeURIComponent(form.token)}` : '';
+    return `${window.location.origin}/${form.path}${query}`;
+}
+
+function updateEditPasswordStatus() {
+    if (!editPasswordStatus || !clearEditPasswordBtn) return;
+    const enabled = Boolean(accessSettings.editPasswordEnabled);
+    editPasswordStatus.textContent = enabled ? '保护已开启' : '未启用';
+    editPasswordStatus.dataset.state = enabled ? 'enabled' : 'disabled';
+    clearEditPasswordBtn.disabled = !enabled;
+}
+
+function updateShareTokenControls() {
+    const tokenEnabled = Boolean(shareTokenEnabledSetting && shareTokenEnabledSetting.checked);
+    if (shareTokenControls) shareTokenControls.hidden = !tokenEnabled;
+    if (publicShareWarning) publicShareWarning.hidden = tokenEnabled;
+}
+
 function updateShareLinkDisplay() {
     if (!shareLinkDisplay) return;
-    if (accessSettings.shareEnabled && accessSettings.shareUrl) {
-        shareLinkDisplay.textContent = accessSettings.shareUrl;
-    } else {
-        shareLinkDisplay.textContent = '分享链接尚未启用';
+    const previewUrl = buildSharePreviewUrl();
+    shareLinkDisplay.textContent = previewUrl || '分享链接尚未启用';
+    if (shareLinkLabel) shareLinkLabel.textContent = shareSettingsDirty ? '保存后地址' : '当前分享地址';
+    if (copyShareLinkBtn) {
+        copyShareLinkBtn.disabled = shareSettingsDirty || !accessSettings.shareEnabled || !accessSettings.shareUrl;
     }
+}
+
+function markShareSettingsDirty() {
+    shareSettingsDirty = true;
+    updateShareTokenControls();
+    updateShareLinkDisplay();
 }
 
 async function loadAccessSettings() {
     if (!adminPassword) {
         accessSettings = { editPasswordEnabled: false, shareEnabled: false, sharePath: 'canbox' };
+        shareSettingsDirty = false;
+        updateEditPasswordStatus();
         updateShareLinkDisplay();
         return;
     }
@@ -429,7 +488,12 @@ async function loadAccessSettings() {
         accessSettings = await settingAPI.getAccessSettings();
         shareEnabledSetting.checked = accessSettings.shareEnabled;
         if (sharePathSetting) sharePathSetting.value = accessSettings.sharePath || 'canbox';
+        if (shareTokenSetting) shareTokenSetting.value = accessSettings.shareToken || '';
+        if (shareTokenEnabledSetting) shareTokenEnabledSetting.checked = Boolean(accessSettings.shareToken);
         editPasswordSetting.value = '';
+        shareSettingsDirty = false;
+        updateEditPasswordStatus();
+        updateShareTokenControls();
         updateShareLinkDisplay();
     } catch (error) {
         console.error('加载访问设置失败:', error);
@@ -1797,6 +1861,80 @@ function setupEventListeners() {
         });
     }
 
+    if (saveEditPasswordBtn) {
+        saveEditPasswordBtn.addEventListener('click', async () => {
+            if (!adminPassword) {
+                showToast('请先解锁管理员功能', 'warning');
+                return;
+            }
+            const nextPassword = editPasswordSetting ? editPasswordSetting.value : '';
+            if (!nextPassword) {
+                showToast('请输入新的编辑密码；留空不会修改当前密码', 'warning');
+                return;
+            }
+            if (nextPassword.length < 8) {
+                showToast('编辑密码至少需要 8 个字符', 'warning');
+                return;
+            }
+            try {
+                const response = await settingAPI.saveAccessSettings({ editPassword: nextPassword });
+                accessSettings = response.access;
+                editPassword = nextPassword;
+                editPasswordSetting.value = '';
+                updateEditPasswordStatus();
+                showToast('编辑密码已保存', 'success');
+            } catch (error) {
+                console.error('保存编辑密码失败:', error);
+                showToast(error.message || '编辑密码保存失败', 'error');
+            }
+        });
+    }
+
+    if (clearEditPasswordBtn) {
+        clearEditPasswordBtn.addEventListener('click', async () => {
+            if (!adminPassword || !accessSettings.editPasswordEnabled) return;
+            if (!confirm('确定清除编辑密码吗？清除后，编辑、删除和恢复操作将不再需要密码。')) return;
+            try {
+                const response = await settingAPI.saveAccessSettings({ clearEditPassword: true });
+                accessSettings = response.access;
+                editPassword = '';
+                if (editPasswordSetting) editPasswordSetting.value = '';
+                updateEditPasswordStatus();
+                showToast('编辑密码已清除', 'success');
+            } catch (error) {
+                console.error('清除编辑密码失败:', error);
+                showToast(error.message || '编辑密码清除失败', 'error');
+            }
+        });
+    }
+
+    if (shareEnabledSetting) shareEnabledSetting.addEventListener('change', markShareSettingsDirty);
+    if (sharePathSetting) sharePathSetting.addEventListener('input', markShareSettingsDirty);
+    if (shareTokenEnabledSetting) {
+        shareTokenEnabledSetting.addEventListener('change', () => {
+            if (shareTokenEnabledSetting.checked && shareTokenSetting && !shareTokenSetting.value) {
+                shareTokenSetting.value = createShareToken();
+            }
+            markShareSettingsDirty();
+        });
+    }
+    if (shareTokenSetting) shareTokenSetting.addEventListener('input', markShareSettingsDirty);
+    if (generateShareTokenBtn) {
+        generateShareTokenBtn.addEventListener('click', () => {
+            if (shareTokenSetting) shareTokenSetting.value = createShareToken();
+            if (shareTokenEnabledSetting) shareTokenEnabledSetting.checked = true;
+            markShareSettingsDirty();
+        });
+    }
+    if (toggleShareTokenBtn && shareTokenSetting) {
+        toggleShareTokenBtn.addEventListener('click', () => {
+            const revealing = shareTokenSetting.type === 'password';
+            shareTokenSetting.type = revealing ? 'text' : 'password';
+            toggleShareTokenBtn.textContent = revealing ? '隐藏' : '显示';
+            toggleShareTokenBtn.setAttribute('aria-label', revealing ? '隐藏访问令牌' : '显示访问令牌');
+        });
+    }
+
     if (saveAccessSettingsBtn) {
         saveAccessSettingsBtn.addEventListener('click', async () => {
             if (!adminPassword) {
@@ -1804,24 +1942,37 @@ function setupEventListeners() {
                 return;
             }
 
-            const sharePathInput = document.getElementById('share-path-setting');
-            const sharePath = (sharePathInput ? sharePathInput.value.trim() : 'canbox') || 'canbox';
+            const form = readShareForm();
+            if (!/^[a-zA-Z0-9_-]{1,40}$/.test(form.path)) {
+                showToast('访问路径只能包含字母、数字、短横线和下划线', 'warning');
+                sharePathSetting?.focus();
+                return;
+            }
+            const legacyTokenUnchanged = form.token === (accessSettings.shareToken || '');
+            const tokenFormatValid = /^[a-zA-Z0-9_-]{1,80}$/.test(form.token);
+            if (form.tokenEnabled && (!tokenFormatValid || (form.token.length < 8 && !legacyTokenUnchanged))) {
+                showToast('新访问令牌需要 8–80 位，仅支持字母、数字、短横线和下划线', 'warning');
+                shareTokenSetting?.focus();
+                return;
+            }
 
             try {
                 const response = await settingAPI.saveAccessSettings({
-                    editPassword: editPasswordSetting.value,
-                    shareEnabled: shareEnabledSetting.checked,
-                    sharePath: sharePath
+                    shareEnabled: form.enabled,
+                    sharePath: form.path,
+                    shareToken: form.tokenEnabled ? form.token : ''
                 });
                 accessSettings = response.access;
-                editPassword = editPasswordSetting.value ? editPasswordSetting.value : editPassword;
-                const pathPreview = document.getElementById('share-path-preview');
-                if (pathPreview) pathPreview.textContent = sharePath;
+                shareSettingsDirty = false;
+                if (sharePathSetting) sharePathSetting.value = accessSettings.sharePath || 'canbox';
+                if (shareTokenSetting) shareTokenSetting.value = accessSettings.shareToken || '';
+                if (shareTokenEnabledSetting) shareTokenEnabledSetting.checked = Boolean(accessSettings.shareToken);
+                updateShareTokenControls();
                 updateShareLinkDisplay();
-                showToast('访问控制已保存', 'success');
+                showToast(form.enabled ? '只读分享设置已保存' : '只读分享已关闭', 'success');
             } catch (error) {
-                console.error('保存访问控制失败:', error);
-                showToast(error.message || '访问控制保存失败', 'error');
+                console.error('保存分享设置失败:', error);
+                showToast(error.message || '分享设置保存失败', 'error');
             }
         });
     }
@@ -1832,7 +1983,7 @@ function setupEventListeners() {
                 showToast('请先启用分享链接', 'warning');
                 return;
             }
-            const url = accessSettings.shareUrl || `${window.location.origin}/${accessSettings.sharePath}`;
+            const url = buildSharePreviewUrl();
             try {
                 await navigator.clipboard.writeText(url);
                 showToast('分享链接已复制', 'success');
