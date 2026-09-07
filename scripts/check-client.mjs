@@ -42,6 +42,7 @@ if (orphanModules.length > 0) {
 const indexHtml = fs.readFileSync(path.join(clientDir, 'index.html'), 'utf8');
 const readonlyHtml = fs.readFileSync(path.join(clientDir, 'readonly.html'), 'utf8');
 const readonlySource = fs.readFileSync(path.join(clientDir, 'js', 'readonly.js'), 'utf8');
+const readonlyStyles = fs.readFileSync(path.join(clientDir, 'css', 'readonly.css'), 'utf8');
 const entryStyles = fs.readFileSync(path.join(clientDir, 'css', 'style.css'), 'utf8');
 const productStyles = fs.readFileSync(path.join(clientDir, 'css', 'product-ui.css'), 'utf8');
 const layoutStyles = fs.readFileSync(path.join(clientDir, 'css', 'layout.css'), 'utf8');
@@ -87,6 +88,15 @@ if (!readonlySource.includes('/api/share/bootstrap') || !readonlySource.includes
 if (/method\s*:\s*['"](?:POST|PUT|PATCH|DELETE)/.test(readonlySource)) {
   failures.push('独立只读脚本包含写入请求');
 }
+if (!readonlyStyles.includes('repeat(var(--days), 140px)') || !readonlyStyles.includes('repeat(var(--days), 116px)')) {
+  failures.push('只读人员排期未按桌面/移动端加宽日期列');
+}
+if (!readonlyStyles.includes('-webkit-line-clamp: 2')) {
+  failures.push('只读人员排期长项目名未启用两行展示');
+}
+if (!readonlySource.includes('8192 / exportWidth')) {
+  failures.push('超宽只读视图导出未限制渲染倍率');
+}
 
 const requiredUiMarkers = [
   ['id="toolbar-more"', '更多工具菜单'],
@@ -103,6 +113,13 @@ for (const [marker, label] of requiredUiMarkers) {
 if (!indexHtml.includes('id="mobile-export-image"')) failures.push('移动端更多菜单缺少周视图导出');
 if (!productStyles.includes('grid-template-columns: repeat(2, minmax(0, 1fr))')) {
   failures.push('桌面端更多工具未使用 2×2 面板布局');
+}
+if (!indexHtml.includes('class="modal-content project-modal-content"')
+  || !indexHtml.includes('class="project-form-section"')) {
+  failures.push('项目编辑弹窗未使用分区式信息结构');
+}
+if (!productStyles.includes('-webkit-line-clamp: 2')) {
+  failures.push('编辑页项目卡片长标题未限制为两行');
 }
 if (!productStyles.includes('isolation: isolate')) failures.push('页头未建立独立层叠上下文');
 if (!/<div class="header-primary-actions"[^>]*>[\s\S]*?id="admin-btn"/.test(indexHtml)) {

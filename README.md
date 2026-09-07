@@ -1,6 +1,6 @@
 # 罐头场通告排期 — Docker 版本
 
-> 当前版本：**v3.68** | Docker Hub: `sexyfeifan/scheduling-tool:3.68`
+> 当前版本：**v3.69** | Docker Hub: `sexyfeifan/scheduling-tool:3.69`
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/sexyfeifan/scheduling-tool)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
 [![Docker Image Size](https://img.shields.io/docker/image-size/sexyfeifan/scheduling-tool/latest)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
@@ -22,8 +22,9 @@
 - 人员排期矩阵（按自然月显示，按部门分组，角色颜色标记）
 - 项目添加 / 编辑 / 删除 / 复制（新增与移动免编辑密码确认）
 - 卡片按项目类型鲜艳配色（平面=绿 / 视频=粉 / 直播=蓝 / 试做=紫 / 特殊=橘），支持自定义颜色
-- 项目名单行不换行（响应式字号缩放）
+- 项目名称最多显示两行，窄列自动截断并保留完整详情
 - 人员姓名每行至多 2 人自动换行对齐
+- 新增/编辑项目按基础信息、地点与人员、项目属性分区，桌面双列、移动端单列展示
 
 ### 效率工具
 
@@ -49,7 +50,7 @@
 
 - 管理员密码验证
 - 编辑密码保护（独立保存与明确清除，不会被分享设置意外覆盖）
-- 独立只读工作台（`/canbox`，日/周/月/人员视图、实时同步、搜索、筛选、打印与图片导出）
+- 独立只读工作台（`/canbox`，日/周/月/人员视图、实时同步、搜索、筛选、打印与图片导出；人员日期格加宽并支持两行项目名）
 - 可选分享令牌（支持公开只读、随机生成令牌及一键清除保护）
 - 数据备份 / 恢复（服务端备份 + 本地文件导入导出）
 - 操作历史记录
@@ -103,7 +104,7 @@ mkdir -p scheduling-tool && cd scheduling-tool
 cat > docker-compose.yml << 'EOF'
 services:
   scheduling-tool:
-    image: sexyfeifan/scheduling-tool:3.68
+    image: sexyfeifan/scheduling-tool:3.69
     container_name: scheduling-tool
     user: "0:0"
     ports:
@@ -172,7 +173,7 @@ docker buildx create --name multiarch-builder --use
 docker buildx build \
   --platform linux/amd64,linux/arm64 \
   --build-arg BUILD_DATE=$(date +%Y-%m-%d) \
-  -t sexyfeifan/scheduling-tool:3.68 \
+  -t sexyfeifan/scheduling-tool:3.69 \
   -t sexyfeifan/scheduling-tool:latest \
   --push .
 ```

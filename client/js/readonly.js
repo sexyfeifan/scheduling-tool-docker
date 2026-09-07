@@ -307,7 +307,8 @@ function renderPersonnel() {
             html += `<div class="ro-person-cell ${classes}">`;
             projects.forEach((project) => {
                 const color = typeColor(project.type);
-                html += `<button type="button" class="ro-person-tag" data-project-id="${escapeHtml(project.id || '')}" data-date="${dateString}" style="--card-bg:${hexToRgba(color, 0.14)}">${escapeHtml(project.name || '未命名项目')}</button>`;
+                const projectName = project.name || '未命名项目';
+                html += `<button type="button" class="ro-person-tag" data-project-id="${escapeHtml(project.id || '')}" data-date="${dateString}" title="${escapeHtml(projectName)}" style="--card-bg:${hexToRgba(color, 0.14)}">${escapeHtml(projectName)}</button>`;
             });
             html += '</div>';
         });
@@ -504,8 +505,10 @@ async function exportCurrentView() {
         target.style.maxWidth = 'none';
         elements.board.style.overflow = 'visible';
         elements.root.style.overflow = 'visible';
+        const baseScale = window.innerWidth <= 720 ? 1.4 : 2;
+        const exportScale = Math.min(baseScale, Math.max(1, 8192 / exportWidth));
         const canvas = await window.html2canvas(target, {
-            scale: window.innerWidth <= 720 ? 1.4 : 2,
+            scale: exportScale,
             useCORS: true,
             backgroundColor: '#f4f0e7',
             logging: false,

@@ -1,5 +1,5 @@
 /* ========================================
- * product-ui.css — v3.68 产品化界面层
+ * product-ui.css — v3.69 产品化界面层
  * 保留既有配色，只统一信息层级、间距与响应式行为。
  * 作为最终样式层加载，逐步收敛早期版本的重复规则。
  * ======================================== */
@@ -295,14 +295,308 @@ summary:focus-visible,
     background: rgba(25, 200, 185, 0.1);
 }
 
+/* v3.69 编辑工作台：收敛卡片、周视图和表单的信息层级。 */
+body.view-week .main-content {
+    border-width: 1px;
+    box-shadow: 0 10px 28px rgba(61, 52, 40, 0.1);
+}
+
+body.view-week .week-header {
+    box-shadow: inset 0 -1px rgba(255, 255, 255, 0.2);
+}
+
+body.view-week .day-header {
+    padding: 12px 9px;
+    border-right-color: rgba(255, 255, 255, 0.18);
+}
+
+body.view-week .day-column {
+    padding: 11px;
+    border-right-width: 1px;
+    transition: background-color 160ms ease, box-shadow 160ms ease;
+}
+
+body.view-week .day-column:hover {
+    background: rgba(248, 248, 240, 0.48);
+}
+
+body.view-week .day-column.drag-over {
+    border-radius: 0;
+    background: rgba(25, 200, 185, 0.08);
+    box-shadow: inset 0 0 0 2px rgba(25, 200, 185, 0.42);
+}
+
+body.view-week .day-column.today-highlight {
+    background: rgba(25, 200, 185, 0.035);
+}
+
 /* 项目卡片：标题、状态和地点先读，人员与标签随后，操作统一收纳。 */
 .project-card {
-    padding: 12px;
-    box-shadow: none;
+    padding: 12px 11px;
+    margin-bottom: 9px;
+    border-width: 1px;
+    border-radius: 15px;
+    box-shadow: 0 2px 7px rgba(61, 52, 40, 0.045);
+    transition: transform 150ms ease, border-color 150ms ease, box-shadow 150ms ease, opacity 150ms ease;
 }
 
 .project-card:hover {
-    box-shadow: var(--shadow-sm);
+    transform: translateY(-1px);
+    box-shadow: 0 7px 16px rgba(61, 52, 40, 0.1);
+}
+
+.project-card.dragging {
+    opacity: 0.55;
+    transform: scale(0.98);
+    box-shadow: 0 12px 24px rgba(61, 52, 40, 0.14);
+}
+
+.project-card .project-title {
+    align-items: flex-start;
+    margin-bottom: 7px;
+    gap: 8px;
+}
+
+.project-card .project-title > span:first-child {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+.project-card-overview {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    margin-bottom: 0;
+}
+
+.project-card-overview .status-badge,
+.project-card-overview .project-location {
+    min-height: 22px;
+    margin: 0;
+    padding: 3px 8px;
+    font-size: 10px;
+    line-height: 1.25;
+}
+
+.project-card .staff-info {
+    gap: 3px;
+    margin: 8px 0 0;
+    padding-top: 7px;
+    border-top: 1px solid rgba(121, 79, 39, 0.09);
+}
+
+.project-card .staff-row {
+    gap: 5px;
+    font-size: 11px;
+    line-height: 1.55;
+}
+
+.project-card .staff-label {
+    color: #827157;
+}
+
+.project-card .project-tags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    margin-top: 8px;
+    padding-top: 7px;
+    border-top: 1px solid rgba(121, 79, 39, 0.08);
+}
+
+.project-card .badge-tag {
+    height: 20px;
+    padding-inline: 7px;
+    font-size: 9px;
+}
+
+.project-card .laodao-mark,
+.project-card .advertiser-no {
+    margin: 4px 0 6px;
+    font-size: 10px;
+}
+
+.project-card .card-more > summary {
+    width: 28px;
+    height: 28px;
+}
+
+.project-card .card-menu {
+    top: 32px;
+    width: 126px;
+    padding: 7px;
+    gap: 3px;
+}
+
+.project-card .card-menu button {
+    min-height: 36px;
+    padding: 7px 10px;
+}
+
+.project-card .card-menu .delete-btn {
+    margin-top: 2px;
+    border-top: 1px solid rgba(224, 90, 90, 0.14);
+    border-radius: 0 0 9px 9px;
+}
+
+.project-modal-content {
+    width: min(94vw, 720px);
+    max-width: 720px;
+    padding: 24px;
+}
+
+.project-modal-content > h2 {
+    margin-bottom: 14px;
+}
+
+.project-modal-content .template-toolbar {
+    margin-bottom: 14px;
+    padding: 10px;
+    border: 1px solid rgba(170, 166, 157, 0.18);
+    border-radius: 16px;
+    background: rgba(240, 232, 216, 0.34);
+}
+
+#project-form {
+    display: grid;
+    gap: 13px;
+}
+
+.project-form-section {
+    padding: 16px;
+    border: 1px solid rgba(170, 166, 157, 0.2);
+    border-radius: 18px;
+    background: rgba(255, 255, 255, 0.58);
+}
+
+.project-form-section-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 13px;
+}
+
+.project-form-section-heading > span {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 25px;
+    height: 25px;
+    border-radius: 8px;
+    color: #087f74;
+    background: rgba(25, 200, 185, 0.13);
+    font-size: 10px;
+    font-weight: 800;
+}
+
+.project-form-section-heading h3 {
+    margin: 0;
+    color: var(--text-primary);
+    font-size: 14px;
+}
+
+.project-form-section .form-group {
+    margin-bottom: 12px;
+}
+
+.project-form-section .form-group:last-child {
+    margin-bottom: 0;
+}
+
+.project-form-grid,
+.project-role-fields,
+.project-switch-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.project-name-field input {
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.project-form-grid .date-input-container {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 7px;
+}
+
+.project-form-grid #select-date-btn {
+    min-width: 86px;
+    padding-inline: 10px;
+}
+
+.project-switch-card {
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid rgba(170, 166, 157, 0.18);
+    border-radius: 14px;
+    background: rgba(248, 248, 240, 0.72);
+}
+
+.project-switch-card .animal-switch {
+    display: flex !important;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    cursor: pointer;
+}
+
+.project-orientation-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.project-form-actions {
+    position: sticky;
+    bottom: -24px;
+    z-index: 3;
+    margin: 0 -24px -24px;
+    padding: 13px 24px max(13px, env(safe-area-inset-bottom));
+    border-top: 1px solid rgba(170, 166, 157, 0.18);
+    background: rgba(248, 248, 240, 0.96);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+}
+
+.project-form-actions .btn {
+    min-width: 104px;
+}
+
+[data-theme="dark"] body.view-week .day-column:hover {
+    background: rgba(61, 212, 198, 0.045);
+}
+
+[data-theme="dark"] .project-card .staff-info,
+[data-theme="dark"] .project-card .project-tags {
+    border-top-color: rgba(232, 226, 214, 0.1);
+}
+
+[data-theme="dark"] .project-modal-content .template-toolbar,
+[data-theme="dark"] .project-switch-card {
+    border-color: rgba(232, 226, 214, 0.12);
+    background: rgba(42, 36, 32, 0.78);
+}
+
+[data-theme="dark"] .project-form-section {
+    border-color: rgba(232, 226, 214, 0.13);
+    background: rgba(33, 29, 26, 0.72);
+}
+
+[data-theme="dark"] .project-form-actions {
+    border-top-color: rgba(232, 226, 214, 0.12);
+    background: rgba(26, 22, 18, 0.96);
 }
 
 /* v3.68 访问控制：编辑权限与只读分享分区，避免交叉保存。 */
@@ -560,43 +854,6 @@ summary:focus-visible,
 [data-theme="dark"] .share-link-preview code,
 [data-theme="dark"] .access-card .switch-input:checked ~ .animal-switch-label {
     color: #70e1d7;
-}
-
-.project-card .project-title {
-    align-items: center;
-    margin-bottom: 8px;
-}
-
-.project-card .project-title > span:first-child {
-    white-space: normal;
-    overflow-wrap: anywhere;
-    font-size: 13px;
-}
-
-.project-card-overview {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    margin-bottom: 6px;
-}
-
-.project-card-overview .status-badge,
-.project-card-overview .project-location {
-    margin: 0;
-}
-
-.project-card-overview .project-location {
-    padding: 3px 8px;
-    font-size: 11px;
-}
-
-.project-tags {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px;
-    margin-top: 8px;
 }
 
 .card-more {
@@ -898,17 +1155,17 @@ body.readonly .card-more {
         font-size: 14px;
     }
 
-    .card-more > summary {
+    .project-card .card-more > summary {
         width: var(--touch-target);
         height: var(--touch-target);
     }
 
-    .card-menu {
+    .project-card .card-menu {
         top: 46px;
         width: 138px;
     }
 
-    .card-menu button {
+    .project-card .card-menu button {
         min-height: var(--touch-target);
         font-size: 13px;
     }
@@ -925,6 +1182,43 @@ body.readonly .card-more {
 }
 
 @media (max-width: 700px) {
+    .project-modal-content {
+        width: 100%;
+        max-width: none;
+        max-height: 92vh;
+        padding: 18px;
+    }
+
+    .project-modal-content .template-toolbar {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+    }
+
+    .project-modal-content .template-toolbar .toolbar-select {
+        grid-column: 1 / -1;
+        width: 100%;
+        min-width: 0;
+    }
+
+    .project-form-section {
+        padding: 14px;
+        border-radius: 16px;
+    }
+
+    .project-form-grid,
+    .project-role-fields,
+    .project-switch-grid {
+        grid-template-columns: 1fr;
+        gap: 9px;
+    }
+
+    .project-form-actions {
+        bottom: calc(-18px - env(safe-area-inset-bottom));
+        margin: 0 -18px -18px;
+        padding-inline: 18px;
+    }
+
     .access-control-layout {
         gap: 12px;
         padding-top: 2px;

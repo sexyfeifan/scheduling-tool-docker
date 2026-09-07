@@ -235,7 +235,7 @@
 
         <!-- 项目编辑模态框 -->
         <div id="project-modal" class="modal">
-            <div class="modal-content">
+            <div class="modal-content project-modal-content">
                 <span class="close">&times;</span>
                 <h2>项目信息</h2>
                 <div class="template-toolbar">
@@ -246,80 +246,105 @@
                     <button type="button" id="save-template-from-form" class="btn">存为模板</button>
                 </div>
                 <form id="project-form">
-                    <div class="form-group">
-                        <label for="project-name">项目名称:</label>
-                        <input type="text" id="project-name" required>
-                    </div>
-                    <div class="form-group">
-                        <label for="project-status">项目状态:</label>
-                        <select id="project-status">
-                            <option value="已确认">已确认</option>
-                            <option value="待确认">待确认</option>
-                            <option value="已完成">已完成</option>
-                            <option value="取消">取消</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label for="project-type">类型:</label>
-<select id="project-type">
-    <option value="">请选择</option>
-    <option value="平面">平面</option>
-    <option value="视频">视频</option>
-    <option value="直播">直播</option>
-    <option value="试做">试做</option>
-    <option value="特殊">特殊</option>
-</select>
-                    </div>
-                    <div class="form-group">
-                        <label for="project-date">日期:</label>
-                        <div class="date-input-container">
-                            <input type="text" id="project-date" readonly placeholder="请选择日期">
-                            <button type="button" id="select-date-btn" class="btn">📅 选择日期</button>
+                    <section class="project-form-section" aria-labelledby="project-basic-title">
+                        <div class="project-form-section-heading">
+                            <span>01</span>
+                            <h3 id="project-basic-title">基础信息</h3>
                         </div>
-                    </div>
-                    <div class="form-group">
-                        <label for="project-start-time">开始时间:</label>
-                        <select id="project-start-time">
-                            <option value="">请选择开始时间</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>拍摄地:</label>
-                        <div id="project-location-options" class="checkbox-group radio-group"></div>
-                    </div>
-                    <div id="project-role-fields"></div>
-                    <div class="form-group">
-                        <label class="animal-switch" style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-                            <input type="checkbox" id="project-laodao" value="1" class="switch-input">
-                            <span class="switch"><span class="handle"></span></span>
-                            <span class="animal-switch-label">老刀出镜</span>
-                        </label>
-                    </div>
-                    <div class="form-group">
-                        <label class="animal-switch" style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-                            <input type="checkbox" id="project-advertiser" value="1" class="switch-input">
-                            <span class="switch"><span class="handle"></span></span>
-                            <span class="animal-switch-label">广告商单</span>
-                        </label>
-                        <div id="advertiser-no-wrap" style="display:none;margin-top:6px;">
-                            <input type="text" id="project-advertiser-no" placeholder="请输入项目号" style="width:100%;padding:6px 10px;border:1px solid #ddd;border-radius:6px;font-size:13px;">
+                        <div class="form-group project-name-field">
+                            <label for="project-name">项目名称</label>
+                            <input type="text" id="project-name" required autocomplete="off" placeholder="输入清晰、便于识别的项目名称">
                         </div>
-                    </div>
-                    <div class="form-group">
-                        <label class="animal-switch" style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-                            <input type="checkbox" id="project-platform-enabled" value="1" class="switch-input">
-                            <span class="switch"><span class="handle"></span></span>
-                            <span class="animal-switch-label">投放平台</span>
-                        </label>
-                        <div id="project-platform-options" class="checkbox-group" style="display:none;margin-top:8px;flex-wrap:wrap;gap:6px;"></div>
-                    </div>
-                    <div class="form-group">
-                        <label style="font-size:13px;font-weight:600;color:#794f27;margin-bottom:6px;display:block;">拍摄方向</label>
-                        <div id="project-orientation-options" class="checkbox-group" style="display:flex;flex-wrap:wrap;gap:6px;">
-                            <button type="button" class="tag-btn" data-value="横屏">横屏</button>
-                            <button type="button" class="tag-btn" data-value="竖屏">竖屏</button>
+                        <div class="project-form-grid">
+                            <div class="form-group">
+                                <label for="project-status">项目状态</label>
+                                <select id="project-status">
+                                    <option value="已确认">已确认</option>
+                                    <option value="待确认">待确认</option>
+                                    <option value="已完成">已完成</option>
+                                    <option value="取消">取消</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="project-type">项目类型</label>
+                                <select id="project-type">
+                                    <option value="">请选择</option>
+                                    <option value="平面">平面</option>
+                                    <option value="视频">视频</option>
+                                    <option value="直播">直播</option>
+                                    <option value="试做">试做</option>
+                                    <option value="特殊">特殊</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="project-date">排期日期</label>
+                                <div class="date-input-container">
+                                    <input type="text" id="project-date" readonly placeholder="请选择日期">
+                                    <button type="button" id="select-date-btn" class="btn">选择日期</button>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label for="project-start-time">开始时间</label>
+                                <select id="project-start-time">
+                                    <option value="">请选择开始时间</option>
+                                </select>
+                            </div>
                         </div>
-                    </div>
+                    </section>
+
+                    <section class="project-form-section" aria-labelledby="project-staff-title">
+                        <div class="project-form-section-heading">
+                            <span>02</span>
+                            <h3 id="project-staff-title">地点与人员</h3>
+                        </div>
+                        <div class="form-group">
+                            <label>拍摄地</label>
+                            <div id="project-location-options" class="checkbox-group radio-group"></div>
+                        </div>
+                        <div id="project-role-fields" class="project-role-fields"></div>
+                    </section>
+
+                    <section class="project-form-section" aria-labelledby="project-extra-title">
+                        <div class="project-form-section-heading">
+                            <span>03</span>
+                            <h3 id="project-extra-title">项目属性</h3>
+                        </div>
+                        <div class="project-switch-grid">
+                            <div class="form-group project-switch-card">
+                                <label class="animal-switch">
+                                    <input type="checkbox" id="project-laodao" value="1" class="switch-input">
+                                    <span class="switch"><span class="handle"></span></span>
+                                    <span class="animal-switch-label">老刀出镜</span>
+                                </label>
+                            </div>
+                            <div class="form-group project-switch-card">
+                                <label class="animal-switch">
+                                    <input type="checkbox" id="project-advertiser" value="1" class="switch-input">
+                                    <span class="switch"><span class="handle"></span></span>
+                                    <span class="animal-switch-label">广告商单</span>
+                                </label>
+                                <div id="advertiser-no-wrap" style="display:none;margin-top:8px;">
+                                    <input type="text" id="project-advertiser-no" placeholder="请输入项目号">
+                                </div>
+                            </div>
+                            <div class="form-group project-switch-card">
+                                <label class="animal-switch">
+                                    <input type="checkbox" id="project-platform-enabled" value="1" class="switch-input">
+                                    <span class="switch"><span class="handle"></span></span>
+                                    <span class="animal-switch-label">投放平台</span>
+                                </label>
+                                <div id="project-platform-options" class="checkbox-group" style="display:none;margin-top:8px;flex-wrap:wrap;gap:6px;"></div>
+                            </div>
+                            <div class="form-group project-switch-card">
+                                <label>拍摄方向</label>
+                                <div id="project-orientation-options" class="checkbox-group project-orientation-options">
+                                    <button type="button" class="tag-btn" data-value="横屏">横屏</button>
+                                    <button type="button" class="tag-btn" data-value="竖屏">竖屏</button>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
                     <!-- 项目组：同名日程关联 -->
                     <div id="project-group-section" class="form-group" style="display:none;background:rgba(25,200,185,0.06);border:1px solid rgba(25,200,185,0.2);border-radius:12px;padding:10px 14px;margin-top:4px;">
                         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
@@ -328,7 +353,7 @@
                         </div>
                         <div id="project-group-list" style="max-height:120px;overflow-y:auto;font-size:11px;color:#794f27;"></div>
                     </div>
-                    <div class="form-actions">
+                    <div class="form-actions project-form-actions">
                         <button type="submit" class="btn primary">保存</button>
                         <button type="button" id="cancel-edit" class="btn">取消</button>
                     </div>
