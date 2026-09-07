@@ -597,9 +597,56 @@ describe.sequential('Scheduling Tool API', () => {
       .send({ shareEnabled: true, sharePath: 'readonly-board', shareToken: 'share-secret' })
       .expect(200);
 
-    await request(ctx.app).get('/readonly-board').expect(403);
-    await request(ctx.app).get('/readonly-board?token=share-secret').expect(200);
+    const deniedPage = await request(ctx.app).get('/readonly-board').expect(403);
+    expect(deniedPage.text).toContain('id="view-root"');
+    expect(deniedPage.text).not.toContain('id="add-project"');
+
+    const sharePage = await request(ctx.app).get('/readonly-board?token=share-secret').expect(200);
+    expect(sharePage.text).toContain('/js/readonly.js');
+    expect(sharePage.text).not.toContain('/js/main.js');
     await request(ctx.app).get('/canbox').expect(404);
+
+    const deniedData = await request(ctx.app)
+      .get('/api/share/bootstrap?path=readonly-board')
+      .expect(403);
+    expect(deniedData.body.code).toBe('SHARE_ACCESS_DENIED');
+
+    const sharedData = await request(ctx.app)
+      .get('/api/share/bootstrap?path=readonly-board&token=share-secret')
+      .expect(200);
+    expect(sharedData.body.version).toBe(configModule.APP_VERSION);
+    expect(sharedData.body).toHaveProperty('schedules');
+    expect(sharedData.body.settings).not.toHaveProperty('access');
+    expect(sharedData.body.settings).not.toHaveProperty('webhook');
+    expect(sharedData.body.settings).not.toHaveProperty('projectTemplates');
+    expect(sharedData.headers['cache-control']).toContain('no-store');
+
+    const rejectedWrite = await request(ctx.app)
+      .post('/api/share/bootstrap?path=readonly-board&token=share-secret')
+      .expect(405);
+    expect(rejectedWrite.body.code).toBe('SHARE_READ_ONLY');
+  });
+
+  it('keeps a configured share token when access settings are saved without replacing it', async () => {
+    const ctx = await createTempApp();
+    cleanupTargets.push(ctx);
+
+    await request(ctx.app)
+      .post('/api/settings/access')
+      .set('x-admin-password', 'admin-test')
+      .send({ shareEnabled: true, sharePath: 'team-board', shareToken: 'stable-secret' })
+      .expect(200);
+
+    const updated = await request(ctx.app)
+      .post('/api/settings/access')
+      .set('x-admin-password', 'admin-test')
+      .send({ shareEnabled: true, sharePath: 'team-board' })
+      .expect(200);
+
+    expect(updated.body.access.shareUrl).toContain('/team-board?token=stable-secret');
+    await request(ctx.app)
+      .get('/api/share/bootstrap?path=team-board&token=stable-secret')
+      .expect(200);
   });
 
   it('exports a checksummed backup with settings, schedules and history', async () => {

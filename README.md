@@ -1,6 +1,6 @@
 # 罐头场通告排期 — Docker 版本
 
-> 当前版本：**v3.66** | Docker Hub: `sexyfeifan/scheduling-tool:3.66`
+> 当前版本：**v3.67** | Docker Hub: `sexyfeifan/scheduling-tool:3.67`
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/sexyfeifan/scheduling-tool)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
 [![Docker Image Size](https://img.shields.io/docker/image-size/sexyfeifan/scheduling-tool/latest)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
@@ -49,7 +49,7 @@
 
 - 管理员密码验证
 - 编辑密码保护
-- 只读分享子页面（`/canbox`，管理员控制开关和路径）
+- 独立只读工作台（`/canbox`，日/周/月/人员视图、实时同步、搜索、筛选、打印与图片导出）
 - 数据备份 / 恢复（服务端备份 + 本地文件导入导出）
 - 操作历史记录
 - 动态职能管理（单选 / 多选 radio 切换）
@@ -102,7 +102,7 @@ mkdir -p scheduling-tool && cd scheduling-tool
 cat > docker-compose.yml << 'EOF'
 services:
   scheduling-tool:
-    image: sexyfeifan/scheduling-tool:3.66
+    image: sexyfeifan/scheduling-tool:3.67
     container_name: scheduling-tool
     user: "0:0"
     ports:
@@ -171,7 +171,7 @@ docker buildx create --name multiarch-builder --use
 docker buildx build \
   --platform linux/amd64,linux/arm64 \
   --build-arg BUILD_DATE=$(date +%Y-%m-%d) \
-  -t sexyfeifan/scheduling-tool:3.66 \
+  -t sexyfeifan/scheduling-tool:3.67 \
   -t sexyfeifan/scheduling-tool:latest \
   --push .
 ```
@@ -183,7 +183,7 @@ docker buildx build \
 | 路径 | 说明 |
 |------|------|
 | `http://localhost:3000` | 主编辑页面 |
-| `http://localhost:3000/canbox` | 移动端只读子页面（需在管理后台启用） |
+| `http://localhost:3000/canbox` | 独立只读工作台（需在管理后台启用，可自定义路径） |
 | `http://localhost:3000/api/health` | 公开存活检查 |
 | `http://localhost:3000/api/ready` | 数据库与存储就绪检查 |
 
@@ -203,6 +203,8 @@ docker buildx build \
 | `/api/export/json` | GET | JSON 导出 |
 | `/api/export/excel` | GET | CSV 导出 |
 | `/api/statistics` | GET | 统计数据 |
+| `/api/share/bootstrap` | GET | 独立只读工作台数据（校验分享路径/令牌） |
+| `/api/share/events` | GET | 只读工作台实时失效通知 |
 | `/api/settings` | GET/POST | 设置管理 |
 | `/api/history` | GET | 操作历史 |
 | `/api/webhook/*` | POST | Webhook 测试与推送（需管理员密码） |
@@ -296,7 +298,10 @@ node scripts/verify-database-upgrade.mjs /path/to/app.db
 #### 🔗 只读分享子页面
 - **路径**: `/canbox`（管理员可自定义）
 - **控制**: 管理后台可开关 + 设置路径
-- **调试**: URL 带 `?debug=1` 加载 eruda 移动端调试面板
+- **独立界面**: 不加载主工作台和任何编辑、设置、备份或推送入口
+- **展示视图**: 日 / 周 / 月 / 人员排期，支持搜索、状态筛选、详情、打印和图片导出
+- **实时同步**: 通过专用只读 SSE 接收更新通知，自动刷新权威数据
+- **访问保护**: 可配置分享令牌，页面和数据均禁止缓存与搜索引擎索引
 
 #### 🏗️ 基础设施
 - **SW 缓存**: 网络优先策略，确保更新及时生效，缓存名随版本更新

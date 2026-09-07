@@ -40,6 +40,8 @@ if (orphanModules.length > 0) {
 }
 
 const indexHtml = fs.readFileSync(path.join(clientDir, 'index.html'), 'utf8');
+const readonlyHtml = fs.readFileSync(path.join(clientDir, 'readonly.html'), 'utf8');
+const readonlySource = fs.readFileSync(path.join(clientDir, 'js', 'readonly.js'), 'utf8');
 const entryStyles = fs.readFileSync(path.join(clientDir, 'css', 'style.css'), 'utf8');
 const productStyles = fs.readFileSync(path.join(clientDir, 'css', 'product-ui.css'), 'utf8');
 const layoutStyles = fs.readFileSync(path.join(clientDir, 'css', 'layout.css'), 'utf8');
@@ -54,13 +56,45 @@ for (const asset of localAssets) {
   if (!fs.existsSync(target)) failures.push(`index.html 引用了不存在的资源: ${asset}`);
 }
 
+const readonlyAssets = [...readonlyHtml.matchAll(/(?:src|href)=["']([^"']+)["']/g)]
+  .map(match => match[1])
+  .filter(value => !/^(?:https?:|data:|#)/.test(value));
+for (const asset of readonlyAssets) {
+  const clean = asset.split(/[?#]/)[0];
+  const target = path.join(clientDir, clean.replace(/^\//, ''));
+  if (!fs.existsSync(target)) failures.push(`readonly.html 引用了不存在的资源: ${asset}`);
+}
+
+const forbiddenReadonlyMarkers = [
+  'id="add-project"',
+  'id="admin-btn"',
+  'id="paste-recognition"',
+  'id="undo-action"',
+  'id="webhook-btn"',
+  'id="project-modal"',
+  '/js/main.js'
+];
+for (const marker of forbiddenReadonlyMarkers) {
+  if (readonlyHtml.includes(marker)) failures.push(`独立只读页面仍包含编辑入口: ${marker}`);
+}
+if (!readonlyHtml.includes('data-view="day"') || !readonlyHtml.includes('data-view="week"')
+  || !readonlyHtml.includes('data-view="month"') || !readonlyHtml.includes('data-view="personnel"')) {
+  failures.push('独立只读页面缺少日/周/月/人员视图入口');
+}
+if (!readonlySource.includes('/api/share/bootstrap') || !readonlySource.includes('/api/share/events')) {
+  failures.push('独立只读页面未使用专用分享数据通道');
+}
+if (/method\s*:\s*['"](?:POST|PUT|PATCH|DELETE)/.test(readonlySource)) {
+  failures.push('独立只读脚本包含写入请求');
+}
+
 const requiredUiMarkers = [
   ['id="toolbar-more"', '更多工具菜单'],
   ['class="system-status-strip"', '系统状态条'],
   ['id="mobile-bar-more"', '移动端更多入口']
 ];
 for (const [marker, label] of requiredUiMarkers) {
-  if (!indexHtml.includes(marker)) failures.push(`v3.66 UI 缺少${label}`);
+  if (!indexHtml.includes(marker)) failures.push(`产品化 UI 缺少${label}`);
 }
 if (!indexHtml.includes('id="mobile-export-image"')) failures.push('移动端更多菜单缺少周视图导出');
 if (!productStyles.includes('grid-template-columns: repeat(2, minmax(0, 1fr))')) {

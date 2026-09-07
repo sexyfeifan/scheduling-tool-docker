@@ -375,7 +375,7 @@ function sanitizeAccessForClient(settings, baseUrl = '') {
     shareToken: access.shareToken,
     sharePath: access.sharePath || 'canbox',
     shareUrl: access.shareEnabled && access.sharePath
-      ? `${baseUrl}/${access.sharePath}?readonly=1${access.shareToken ? `&token=${encodeURIComponent(access.shareToken)}` : ''}`
+      ? `${baseUrl}/${access.sharePath}${access.shareToken ? `?token=${encodeURIComponent(access.shareToken)}` : ''}`
       : ''
   };
 }

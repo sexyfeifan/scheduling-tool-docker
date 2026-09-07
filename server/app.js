@@ -10,7 +10,6 @@ const pinoHttp = require('pino-http');
 const { securityHeaders } = require('./middleware/securityHeaders');
 const { createRequireAdminPassword, createRequireEditAccess, csrfProtection } = require('./middleware/auth');
 const { createApiReadOnlyGuard } = require('./middleware/apiReadOnly');
-const { timingSafeEqual } = require('./utils/normalize');
 const { createBackupRouter } = require('./routes/backup');
 const { createSchedulesRouter } = require('./routes/schedules');
 const { createSettingsRouter } = require('./routes/settings');
@@ -23,6 +22,7 @@ const { createBatchRouter } = require('./routes/batch');
 const { createSearchRouter } = require('./routes/search');
 const { createConflictRouter } = require('./routes/conflict');
 const { createStatisticsRouter } = require('./routes/statistics');
+const { createShareRouter, resolveShareAccess } = require('./routes/share');
 const { createBackupService } = require('./services/backupService');
 const { createSqliteStore } = require('./services/sqliteStore');
 const { addHistoryRecord } = require('./utils/historyHelper');
@@ -49,6 +49,15 @@ function createApp(options = {}) {
     message: { message: '请求过于频繁，请稍后再试' }
   });
   let connectedClients = [];
+  let shareClients = [];
+
+  function closeShareClient(client) {
+    try {
+      client.response.end();
+    } catch (error) {
+      logger.debug({ err: error }, '关闭只读分享连接失败');
+    }
+  }
 
   if (trustProxy) app.set('trust proxy', trustProxy === 'true' ? 1 : trustProxy);
 
@@ -87,7 +96,7 @@ function createApp(options = {}) {
   app.use(pinoHttp({
     logger,
     serializers: { req: logger.sanitizeRequest },
-    autoLogging: { ignore: (req) => req.url === '/events' }
+    autoLogging: { ignore: (req) => req.url === '/events' || req.url.startsWith('/api/share/events') }
   }));
   app.use(csrfProtection);
 
@@ -104,6 +113,30 @@ function createApp(options = {}) {
   function sendUpdateToClients(data) {
     connectedClients.forEach((client) => {
       client.write(`data: ${JSON.stringify(data)}\n\n`);
+    });
+
+    // 分享端只接收“数据已变化”的通知，不广播完整项目或设置内容。
+    shareClients = shareClients.filter((client) => {
+      let access;
+      try {
+        access = resolveShareAccess(store, client.path, client.token);
+      } catch (error) {
+        logger.warn({ err: error }, '无法验证只读分享连接');
+        closeShareClient(client);
+        return false;
+      }
+      if (!access.ok) {
+        closeShareClient(client);
+        return false;
+      }
+      try {
+        client.response.write(`data: ${JSON.stringify({ type: 'invalidate', at: new Date().toISOString() })}\n\n`);
+        return true;
+      } catch (error) {
+        logger.debug({ err: error }, '发送只读分享更新通知失败');
+        closeShareClient(client);
+        return false;
+      }
     });
   }
 
@@ -146,10 +179,37 @@ function createApp(options = {}) {
     });
   });
 
+  function openShareEventStream(req, res, identity) {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache, no-store',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no'
+    });
+    res.write(': connected\n\n');
+
+    const client = { response: res, path: identity.path, token: identity.token };
+    shareClients.push(client);
+    const heartbeat = setInterval(() => res.write(': ping\n\n'), 25000);
+    const connectionTimeout = setTimeout(() => {
+      clearInterval(heartbeat);
+      res.end();
+      shareClients = shareClients.filter((item) => item !== client);
+    }, 3600000);
+
+    req.on('close', () => {
+      clearTimeout(connectionTimeout);
+      clearInterval(heartbeat);
+      shareClients = shareClients.filter((item) => item !== client);
+    });
+  }
+
   // Apply rate limiters to sensitive routes before mounting routers
   app.use('/api/verify-password', passwordLimiter);
   app.use('/api/backup', backupLimiter);
   app.use('/api/restore', backupLimiter);
+  // 分享接口必须在全局写入保护前声明：它只提供 GET，其他方法始终明确返回 405。
+  app.use('/api/share', createShareRouter({ openShareEventStream, store }));
   app.use('/api', apiReadOnlyGuard);
 
   app.use('/api/schedules', createSchedulesRouter({ apiReadOnlyGuard, requireEditAccess, sendUpdateToClients, store }));
@@ -183,18 +243,15 @@ function createApp(options = {}) {
   app.use(express.static(CLIENT_DIR));
   app.get('/', (req, res) => res.sendFile(path.join(CLIENT_DIR, 'index.html')));
 
-  // 可配置的只读分享子页面路由。API 和静态资源已经在此前完成匹配。
+  // 可配置的只读分享子页面路由。始终返回独立页面，不依赖 ?readonly=1。
   app.get('/:sharePath', (req, res, next) => {
     try {
-      const settings = store.readSettings();
-      const access = settings.access || {};
-      if (!access.shareEnabled || req.params.sharePath !== access.sharePath) {
-        return next();
-      }
-      if (access.shareToken && !timingSafeEqual(String(req.query.token || ''), access.shareToken)) {
-        return res.status(403).send('分享链接无效');
-      }
-      return res.sendFile(path.join(CLIENT_DIR, 'index.html'));
+      const access = resolveShareAccess(store, req.params.sharePath, req.query.token);
+      if (access.status === 404) return next();
+      if (!access.ok) res.status(access.status);
+      res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      return res.sendFile(path.join(CLIENT_DIR, 'readonly.html'));
     } catch (e) {
       return next();
     }
@@ -227,6 +284,10 @@ function createApp(options = {}) {
       try { c.end(); } catch (_) {}
     });
     connectedClients = [];
+    shareClients.forEach((client) => {
+      closeShareClient(client);
+    });
+    shareClients = [];
     if (store.db) {
       try { store.db.pragma('wal_checkpoint(TRUNCATE)'); } catch (_) {}
       try { store.db.close(); } catch (_) {}

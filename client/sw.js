@@ -3,7 +3,7 @@
  * v3.22: 静态资源改为网络优先，确保更新及时生效
  */
 
-const CACHE_NAME = 'scheduling-tool-v3.66';
+const CACHE_NAME = 'scheduling-tool-v3.67';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -20,10 +20,12 @@ const STATIC_ASSETS = [
   '/css/overlays.css',
   '/css/viewSwitcher.css',
   '/css/product-ui.css',
+  '/css/readonly.css',
   '/css/animal-island-components.css',
   '/css/animal-island-forms.css',
   '/css/animal-island-icons.css',
   '/js/main.js',
+  '/js/readonly.js',
   '/js/vendor/html2canvas.min.js',
   '/js/modules/api.js',
   '/js/modules/date.js',
@@ -80,7 +82,8 @@ self.addEventListener('fetch', (event) => {
   if (url.origin === location.origin) {
     event.respondWith(
       fetch(event.request).then(response => {
-        if (response.ok) {
+        const cacheControl = response.headers.get('cache-control') || '';
+        if (response.ok && !cacheControl.includes('no-store')) {
           const clone = response.clone();
           caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone));
         }

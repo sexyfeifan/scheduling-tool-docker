@@ -411,8 +411,8 @@ async function undoLastChange() {
 
 function updateShareLinkDisplay() {
     if (!shareLinkDisplay) return;
-    if (accessSettings.shareEnabled && accessSettings.sharePath) {
-        shareLinkDisplay.textContent = `${window.location.origin}/${accessSettings.sharePath}`;
+    if (accessSettings.shareEnabled && accessSettings.shareUrl) {
+        shareLinkDisplay.textContent = accessSettings.shareUrl;
     } else {
         shareLinkDisplay.textContent = '分享链接尚未启用';
     }
@@ -1832,7 +1832,7 @@ function setupEventListeners() {
                 showToast('请先启用分享链接', 'warning');
                 return;
             }
-            const url = `${window.location.origin}/${accessSettings.sharePath}`;
+            const url = accessSettings.shareUrl || `${window.location.origin}/${accessSettings.sharePath}`;
             try {
                 await navigator.clipboard.writeText(url);
                 showToast('分享链接已复制', 'success');

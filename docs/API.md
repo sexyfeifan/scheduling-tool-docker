@@ -1,7 +1,7 @@
 # 罐头场通告排期系统 — API 文档
 
-> 版本：v3.66 | Base URL: `/api`
-> 更新日期：2026-08-30
+> 版本：v3.67 | Base URL: `/api`
+> 更新日期：2026-09-08
 
 ---
 
@@ -10,6 +10,7 @@
 - [认证](#认证)
 - [系统](#系统)
 - [排期](#排期)
+- [独立只读分享](#独立只读分享)
 - [设置](#设置)
 - [备份](#备份)
 - [Webhook](#webhook)
@@ -46,7 +47,7 @@
 ```json
 {
   "status": "ok",
-  "version": "3.66",
+  "version": "3.67",
   "uptimeSeconds": 3600,
   "startedAt": "2026-08-29T10:00:00.000Z"
 }
@@ -61,7 +62,7 @@
 ```json
 {
   "status": "ready",
-  "version": "3.66",
+  "version": "3.67",
   "checks": {
     "database": "ok",
     "dataStorage": "ok",
@@ -81,7 +82,7 @@
 **响应：**
 ```json
 {
-  "version": "3.66",
+  "version": "3.67",
   "createDate": "2026-01-01",
   "buildDate": "2026-06-20"
 }
@@ -256,6 +257,41 @@
 | 400 | 日期格式无效 |
 | 401 | 编辑密码错误 |
 | 404 | 未找到指定日期的排期 |
+
+---
+
+## 独立只读分享
+
+后台启用分享后，默认访问 `/canbox`。管理员可以自定义路径并配置可选分享令牌。该地址返回独立的 `readonly.html`，不会加载主工作台或编辑代码。
+
+### GET /api/share/bootstrap
+
+返回只读工作台所需的版本、排期和经过精简的展示设置。
+
+**查询参数：**
+
+| 参数 | 说明 |
+|------|------|
+| `path` | 后台配置的分享路径，例如 `canbox` |
+| `token` | 可选分享令牌；后台配置令牌后必须提供 |
+
+响应设置只包含职能与人员展示字段，不包含访问控制、Webhook、项目模板、备份或历史数据。响应设置 `Cache-Control: no-store`。
+
+### GET /api/share/events
+
+独立只读工作台 SSE 通道。查询参数与 `bootstrap` 相同。排期发生变化时仅发送：
+
+```json
+{ "type": "invalidate", "at": "2026-09-08T08:00:00.000Z" }
+```
+
+客户端收到通知后重新读取 `bootstrap`，SSE 本身不携带完整项目内容。
+
+`/api/share/*` 对 POST、PUT、PATCH、DELETE 统一返回：
+
+```json
+{ "message": "只读分享接口不接受写入操作", "code": "SHARE_READ_ONLY" }
+```
 
 ---
 

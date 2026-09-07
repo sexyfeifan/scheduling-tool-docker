@@ -44,7 +44,9 @@ function createSettingsRouter({ baseUrlFromRequest, requireAdminPassword, requir
     const access = normalizeAccessConfig({
       ...settings.access,
       shareEnabled: req.body && req.body.shareEnabled,
-      shareToken: req.body && req.body.shareToken,
+      shareToken: req.body && Object.prototype.hasOwnProperty.call(req.body, 'shareToken')
+        ? req.body.shareToken
+        : settings.access && settings.access.shareToken,
       sharePath: req.body && req.body.sharePath
     });
 

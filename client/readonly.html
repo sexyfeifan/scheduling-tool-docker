@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#19c8b9">
+    <meta name="referrer" content="no-referrer">
+    <meta name="robots" content="noindex,nofollow">
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+    <link rel="apple-touch-icon" href="/icons/icon-192.png">
+    <link rel="stylesheet" href="/css/readonly.css">
+    <title>罐头场只读排期</title>
+    <script defer src="/js/vendor/html2canvas.min.js"></script>
+    <script type="module" src="/js/readonly.js"></script>
+</head>
+<body>
+    <header class="ro-header">
+        <div class="ro-header-main">
+            <div class="ro-brand">
+                <div class="ro-brand-mark" aria-hidden="true">罐</div>
+                <div>
+                    <h1>罐头场通告排期</h1>
+                    <p>清晰、实时的团队排期看板</p>
+                </div>
+            </div>
+            <div class="ro-header-state">
+                <span class="ro-readonly-badge"><span aria-hidden="true">●</span> 只读展示</span>
+                <span id="connection-state" class="ro-connection" role="status">正在连接</span>
+            </div>
+        </div>
+
+        <div class="ro-control-bar">
+            <div class="ro-date-nav" aria-label="日期导航">
+                <button id="date-prev" class="ro-icon-btn" type="button" aria-label="上一时间段">‹</button>
+                <button id="date-today" class="ro-today-btn" type="button">今天</button>
+                <button id="date-next" class="ro-icon-btn" type="button" aria-label="下一时间段">›</button>
+            </div>
+
+            <nav class="ro-view-tabs" aria-label="排期视图">
+                <button type="button" data-view="day">日</button>
+                <button type="button" data-view="week" class="active" aria-current="page">周</button>
+                <button type="button" data-view="month">月</button>
+                <button type="button" data-view="personnel">人</button>
+            </nav>
+
+            <div class="ro-tools">
+                <label class="ro-search">
+                    <span aria-hidden="true">⌕</span>
+                    <input id="schedule-search" type="search" maxlength="80" placeholder="搜索项目、地点或人员" autocomplete="off">
+                </label>
+                <label class="ro-status-filter">
+                    <span class="sr-only">筛选项目状态</span>
+                    <select id="status-filter">
+                        <option value="">全部状态</option>
+                        <option value="已确认">已确认</option>
+                        <option value="待确认">待确认</option>
+                        <option value="已完成">已完成</option>
+                        <option value="取消">取消</option>
+                    </select>
+                </label>
+                <button id="export-image" class="ro-tool-btn" type="button" title="导出当前视图图片">导出</button>
+                <button id="print-view" class="ro-tool-btn" type="button" title="打印当前视图">打印</button>
+                <button id="refresh-data" class="ro-tool-btn ro-refresh" type="button" title="刷新数据" aria-label="刷新数据">↻</button>
+            </div>
+        </div>
+    </header>
+
+    <main id="readonly-capture" class="ro-page">
+        <section class="ro-overview" aria-labelledby="range-title">
+            <div class="ro-range-copy">
+                <p class="ro-eyebrow">当前查看范围</p>
+                <h2 id="range-title">正在读取排期</h2>
+                <p id="range-subtitle">数据加载完成后会自动保持同步</p>
+            </div>
+            <div class="ro-stats" aria-label="排期摘要">
+                <div><strong id="stat-projects">—</strong><span>项目</span></div>
+                <div><strong id="stat-confirmed">—</strong><span>已确认</span></div>
+                <div><strong id="stat-pending">—</strong><span>待确认</span></div>
+                <div><strong id="stat-people">—</strong><span>参与人员</span></div>
+            </div>
+        </section>
+
+        <section class="ro-board" aria-live="polite" aria-busy="true">
+            <div class="ro-board-head">
+                <div>
+                    <h2 id="view-title">周排期</h2>
+                    <p id="view-description">按日期查看本周全部项目</p>
+                </div>
+                <div id="type-legend" class="ro-legend" aria-label="项目类型图例"></div>
+            </div>
+            <div id="view-root" class="ro-view-root">
+                <div class="ro-loading"><span></span><p>正在加载只读排期…</p></div>
+            </div>
+        </section>
+    </main>
+
+    <footer class="ro-footer">
+        <span id="last-updated">等待首次同步</span>
+        <span id="version-label">只读排期</span>
+    </footer>
+
+    <dialog id="project-detail" class="ro-detail-dialog" aria-labelledby="detail-title">
+        <div class="ro-detail-head">
+            <div>
+                <p id="detail-date" class="ro-eyebrow"></p>
+                <h2 id="detail-title">项目详情</h2>
+            </div>
+            <button id="detail-close" type="button" aria-label="关闭项目详情">×</button>
+        </div>
+        <div id="detail-content" class="ro-detail-content"></div>
+    </dialog>
+
+    <div id="ro-toast" class="ro-toast" role="status" aria-live="polite"></div>
+</body>
+</html>

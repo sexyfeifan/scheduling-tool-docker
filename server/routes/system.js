@@ -37,6 +37,8 @@ function createSystemRouter({ backupService, requireAdminPassword, store }) {
       { method: 'GET', path: '/api/export/json', description: 'JSON 格式导出全部排期', auth: '无', perm: 'readonly' },
       { method: 'GET', path: '/api/export/excel', description: 'CSV 格式导出排期（Excel 可打开）', auth: '无', perm: 'readonly' },
       { method: 'GET', path: '/api/settings', description: '获取系统设置（人员/平台/模板等）', auth: '无', perm: 'readonly' },
+      { method: 'GET', path: '/api/share/bootstrap', description: '独立只读工作台数据（需分享路径/令牌）', auth: '分享访问', perm: 'readonly' },
+      { method: 'GET', path: '/api/share/events', description: '只读工作台实时失效通知', auth: '分享访问', perm: 'readonly' },
       { method: 'POST', path: '/api/settings', description: '更新系统设置', auth: '编辑密码', perm: 'write' },
       { method: 'GET', path: '/api/settings/access', description: '获取访问控制设置（密码/分享）', auth: '管理员密码', perm: 'readonly' },
       { method: 'POST', path: '/api/settings/access', description: '更新访问控制设置', auth: '管理员密码', perm: 'write' },

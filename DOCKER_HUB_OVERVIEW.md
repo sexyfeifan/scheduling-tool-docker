@@ -9,7 +9,7 @@
 - 稳定标签：版本号标签与 `latest`
 
 ```bash
-docker pull sexyfeifan/scheduling-tool:3.66
+docker pull sexyfeifan/scheduling-tool:3.67
 ```
 
 ## Docker Compose
@@ -17,7 +17,7 @@ docker pull sexyfeifan/scheduling-tool:3.66
 ```yaml
 services:
   scheduling-tool:
-    image: sexyfeifan/scheduling-tool:3.66
+    image: sexyfeifan/scheduling-tool:3.67
     container_name: scheduling-tool
     user: "0:0"
     ports:
@@ -53,3 +53,5 @@ v3.62 起明确使用 `root (0:0)` 运行，以直接兼容旧版本创建的挂
 升级镜像时始终保留 `data/` 和 `backups/` 挂载。数据库迁移与备份恢复前会自动创建快照；当前备份包含设置、排期、操作历史、版本信息、汇总计数与 SHA-256 校验和，并兼容旧版备份导入。
 
 公开健康检查位于 `/api/health`，数据库与存储就绪检查位于 `/api/ready`。详细诊断需要管理员密码访问 `/api/admin/diagnostics`。
+
+在管理后台启用只读分享后，默认可通过 `/canbox` 打开完全独立的只读工作台。它提供日、周、月、人员视图、实时同步、搜索、筛选、打印和图片导出，但不会加载任何编辑或管理入口。
