@@ -1,6 +1,6 @@
 # 罐头场通告排期 — Docker 版本
 
-> 当前版本：**v3.69** | Docker Hub: `sexyfeifan/scheduling-tool:3.69`
+> 当前版本：**v3.70** | Docker Hub: `sexyfeifan/scheduling-tool:3.70`
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/sexyfeifan/scheduling-tool)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
 [![Docker Image Size](https://img.shields.io/docker/image-size/sexyfeifan/scheduling-tool/latest)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
@@ -25,6 +25,7 @@
 - 项目名称最多显示两行，窄列自动截断并保留完整详情
 - 人员姓名每行至多 2 人自动换行对齐
 - 新增/编辑项目按基础信息、地点与人员、项目属性分区，桌面双列、移动端单列展示
+- 多人字段可靠回填；历史项目中的人员即使已从当前设置名单移除也不会在编辑时丢失
 
 ### 效率工具
 
@@ -104,7 +105,7 @@ mkdir -p scheduling-tool && cd scheduling-tool
 cat > docker-compose.yml << 'EOF'
 services:
   scheduling-tool:
-    image: sexyfeifan/scheduling-tool:3.69
+    image: sexyfeifan/scheduling-tool:3.70
     container_name: scheduling-tool
     user: "0:0"
     ports:
@@ -173,7 +174,7 @@ docker buildx create --name multiarch-builder --use
 docker buildx build \
   --platform linux/amd64,linux/arm64 \
   --build-arg BUILD_DATE=$(date +%Y-%m-%d) \
-  -t sexyfeifan/scheduling-tool:3.69 \
+  -t sexyfeifan/scheduling-tool:3.70 \
   -t sexyfeifan/scheduling-tool:latest \
   --push .
 ```

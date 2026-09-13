@@ -157,6 +157,10 @@ if (!mainSource.includes("shareToken: form.tokenEnabled ? form.token : ''")) {
 if (!mainSource.includes("showToast('请输入新的编辑密码；留空不会修改当前密码'")) {
   failures.push('编辑密码留空仍可能被误认为清除操作');
 }
+if (!mainSource.includes('parseStoredOptionValues(valueStr, availableOptions)')
+  || !mainSource.includes('mergeOptionsWithStored(options, value)')) {
+  failures.push('项目编辑表单未保留多人字段或历史人员选项');
+}
 if (!entryStyles.includes("@import url('product-ui.css')")) {
   failures.push('主样式入口未加载 product-ui.css');
 }

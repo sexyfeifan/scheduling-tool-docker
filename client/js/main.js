@@ -7,6 +7,11 @@ import { icons } from './modules/animal-icons.js';
 import { createMonthViewModule } from './modules/monthView.js';
 import { createPersonnelViewModule } from './modules/personnelView.js';
 import { initAnimalSelects } from './modules/animal-select.js';
+import {
+    mergeOptionsWithStored,
+    parseStoredOptionValues,
+    serializeOptionValues
+} from './modules/formValues.js';
 
 // XSS 安全：转义 HTML 特殊字符
 function escapeHtml(str) {
@@ -2286,7 +2291,7 @@ function editProject(dateStr, projectIndex) {
     currentEditingProject = { date: dateStr, index: projectIndex };
     
     // 更新选项
-    updateProjectFormOptions();
+    updateProjectFormOptions(project);
     
     // 填充表单数据
     projectNameInput.value = project.name || '';
@@ -3873,7 +3878,11 @@ function renderCheckboxGroup(container, items) {
         btn.className = 'tag-btn';
         btn.dataset.value = item;
         btn.textContent = item;
-        btn.addEventListener('click', () => btn.classList.toggle('active'));
+        btn.setAttribute('aria-pressed', 'false');
+        btn.addEventListener('click', () => {
+            const active = btn.classList.toggle('active');
+            btn.setAttribute('aria-pressed', String(active));
+        });
         container.appendChild(btn);
     });
     if (items.length === 0) {
@@ -3891,9 +3900,14 @@ function renderRadioGroup(container, items) {
         btn.className = 'tag-btn';
         btn.dataset.value = item;
         btn.textContent = item;
+        btn.setAttribute('aria-pressed', 'false');
         btn.addEventListener('click', () => {
-            container.querySelectorAll('.tag-btn').forEach(b => b.classList.remove('active'));
+            container.querySelectorAll('.tag-btn').forEach(b => {
+                b.classList.remove('active');
+                b.setAttribute('aria-pressed', 'false');
+            });
             btn.classList.add('active');
+            btn.setAttribute('aria-pressed', 'true');
         });
         container.appendChild(btn);
     });
@@ -3902,18 +3916,33 @@ function renderRadioGroup(container, items) {
     }
 }
 
-// 获取 tag 按钮组选中值（逗号分隔）
+// 获取 tag 按钮组选中值（使用服务端一致的中文顿号分隔）
 function getCheckedValues(container) {
     if (!container) return '';
-    return Array.from(container.querySelectorAll('.tag-btn.active')).map(btn => btn.dataset.value).join(', ');
+    return serializeOptionValues(
+        Array.from(container.querySelectorAll('.tag-btn.active')).map(btn => btn.dataset.value)
+    );
 }
 
 // 设置 tag 按钮组选中状态
 function setCheckedValues(container, valueStr) {
     if (!container) return;
-    const values = valueStr ? valueStr.split(', ').map(s => s.trim()).filter(Boolean) : [];
+    const availableOptions = Array.from(container.querySelectorAll('.tag-btn')).map(btn => btn.dataset.value);
+    const values = parseStoredOptionValues(valueStr, availableOptions);
     container.querySelectorAll('.tag-btn').forEach(btn => {
-        btn.classList.toggle('active', values.includes(btn.dataset.value));
+        const active = values.includes(btn.dataset.value);
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+    });
+}
+
+function markHistoricalOptions(container, configuredOptions) {
+    if (!container) return;
+    const configured = new Set(configuredOptions);
+    container.querySelectorAll('.tag-btn').forEach(btn => {
+        if (configured.has(btn.dataset.value)) return;
+        btn.classList.add('historical-option');
+        btn.title = '历史项目中的人员（当前未在设置名单中）';
     });
 }
 
@@ -4105,6 +4134,13 @@ function renderProjectRoleFields(settings, projectData) {
 
     cats.forEach(cat => {
         const options = getRoleOptions(settings, cat);
+        const value = projectData
+            ? projectData[cat.key]
+                || (projectData.customFields && projectData.customFields[cat.key])
+                || (projectData.legacyFields && projectData.legacyFields[cat.key])
+                || ''
+            : '';
+        const visibleOptions = mergeOptionsWithStored(options, value);
         const group = document.createElement('div');
         group.className = 'form-group';
         const label = document.createElement('label');
@@ -4118,13 +4154,13 @@ function renderProjectRoleFields(settings, projectData) {
         container.dataset.roleType = cat.type || 'checkbox';
 
         if (cat.type === 'radio') {
-            renderRadioGroup(container, options);
+            renderRadioGroup(container, visibleOptions);
         } else {
-            renderCheckboxGroup(container, options);
+            renderCheckboxGroup(container, visibleOptions);
         }
+        markHistoricalOptions(container, options);
 
         if (projectData) {
-            const value = projectData[cat.key] || (projectData.customFields && projectData.customFields[cat.key]) || '';
             setCheckedValues(container, value);
         }
 
@@ -4152,19 +4188,25 @@ function setProjectRoleValues(projectData) {
     projectRoleFieldsDiv.querySelectorAll('.checkbox-group').forEach(container => {
         const key = container.dataset.roleKey;
         if (key) {
-            const value = projectData[key] || (projectData.customFields && projectData.customFields[key]) || '';
+            const value = projectData[key]
+                || (projectData.customFields && projectData.customFields[key])
+                || (projectData.legacyFields && projectData.legacyFields[key])
+                || '';
             setCheckedValues(container, value);
         }
     });
 }
 
 // 更新项目表单选项
-function updateProjectFormOptions() {
+function updateProjectFormOptions(projectData = null) {
     const settings = window.__currentSettings || {};
     const locations = (settings.commonLocations || []);
+    const selectedLocation = projectData ? projectData.location || '' : '';
+    const visibleLocations = mergeOptionsWithStored(locations, selectedLocation);
 
-    renderRadioGroup(locationOptionsDiv, locations);
-    renderProjectRoleFields(settings);
+    renderRadioGroup(locationOptionsDiv, visibleLocations);
+    markHistoricalOptions(locationOptionsDiv, locations);
+    renderProjectRoleFields(settings, projectData);
 }
 
 // 初始化开始时间选项
