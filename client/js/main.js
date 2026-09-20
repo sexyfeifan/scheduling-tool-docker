@@ -12,6 +12,7 @@ import {
     parseStoredOptionValues,
     serializeOptionValues
 } from './modules/formValues.js';
+import { renderProjectCardIcons, waitForCardIcons } from './modules/cardIcons.js';
 
 // XSS 安全：转义 HTML 特殊字符
 function escapeHtml(str) {
@@ -1485,8 +1486,7 @@ function createProjectCard(project, dateStr, projectIndex) {
         ${staffInfo}
         <div class="project-tags">
             ${project.type ? `<span style="display:inline-flex;align-items:center;justify-content:center;padding:2px 8px;border-radius:12px;font-size:10px;font-weight:700;color:#fff;background:${typeColor};height:18px;line-height:1;white-space:nowrap;letter-spacing:0.3px;">${escapeHtml(project.type)}</span>` : ''}
-            ${(project.platforms || []).map(p => `<span class="badge-tag badge-platform">${escapeHtml(p)}</span>`).join('')}
-            ${(project.orientations || []).map(o => `<span class="badge-tag badge-orientation">${escapeHtml(o)}</span>`).join('')}
+            ${renderProjectCardIcons(project)}
         </div>
     `;
     
@@ -4738,7 +4738,7 @@ async function moveProjectToDate(srcDate, srcIndex, targetDate, sheetEl, cardEl)
     sheetEl.remove();
 }
 
-function exportViewAsImage(elementId, title) {
+async function exportViewAsImage(elementId, title) {
     const el = document.getElementById(elementId);
     if (!el) return;
     showToast('正在生成图片...', 'info');
@@ -4755,6 +4755,7 @@ function exportViewAsImage(elementId, title) {
     clone.querySelectorAll('.card-more, .card-actions, .delete-btn, .copy-btn').forEach(el => el.remove());
     wrapper.appendChild(clone);
     document.body.appendChild(wrapper);
+    await waitForCardIcons(wrapper);
 
     const w = Math.max(wrapper.scrollWidth + 80, 1200);
     html2canvas(wrapper, { scale: 2, useCORS: true, backgroundColor: '#f8f8f0', logging: false, allowTaint: true, windowWidth: w + 100, width: w }).then(canvas => {
@@ -4809,7 +4810,7 @@ function showExportModal() {
 }
 
 // 在canvas上绘制排期表（支持跨周导出）
-function drawScheduleToCanvas() {
+async function drawScheduleToCanvas() {
     // 确定日期范围
     let startDate, endDate;
     const isCrossWeek = exportCrossWeekCheckbox && exportCrossWeekCheckbox.checked;
@@ -5002,6 +5003,8 @@ function drawScheduleToCanvas() {
                 el.style.borderColor = cs.borderColor;
         } catch(e) {}
     });
+
+    await waitForCardIcons(tempContainer);
 
     const isMobileExport = window.innerWidth <= 1023 || /Android|iPhone|iPad|iPod/.test(navigator.userAgent);
     html2canvas(tempContainer, {

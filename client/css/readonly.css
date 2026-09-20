@@ -270,6 +270,14 @@ select:focus-visible {
 .ro-chip { display: inline-flex; align-items: center; min-height: 21px; padding: 3px 7px; border-radius: 999px; color: #695a49; background: rgba(255, 255, 255, 0.68); font-size: 10px; font-weight: 700; }
 .ro-card-people { display: block; margin-top: 8px; overflow: hidden; color: #776b5e; font-size: 10px; line-height: 1.45; text-overflow: ellipsis; }
 .ro-card-time { color: var(--card-color, var(--ro-mint-dark)); }
+.ro-card > .card-media-badges { display: flex; margin-top: 8px; }
+.card-media-badges { min-width: 0; max-width: 100%; flex-wrap: wrap; align-items: center; gap: 3px; overflow: hidden; }
+.card-icon-badge { display: inline-grid; width: 18px; height: 18px; flex: 0 0 18px; place-items: center; overflow: hidden; border-radius: 5px; }
+.card-icon-badge img { display: block; object-fit: contain; pointer-events: none; user-select: none; }
+.card-platform-icon img { width: 15px; height: 15px; }
+.card-orientation-icon img { width: auto; height: 16px; max-width: 16px; transform-origin: center; }
+.card-orientation-icon.is-landscape img { transform: rotate(-90deg); }
+.card-platform-fallback, .card-orientation-fallback { display: inline-flex; align-items: center; min-height: 18px; padding: 2px 6px; border-radius: 999px; color: #fff; background: #8b7e6a; font-size: 9px; font-weight: 700; white-space: nowrap; }
 
 .ro-day-view { display: grid; grid-template-columns: minmax(170px, 0.35fr) minmax(0, 1fr); gap: 22px; padding: 24px; }
 .ro-day-summary { padding: 20px; border-radius: 18px; background: linear-gradient(145deg, #e5f7f3, #f6f1e8); }

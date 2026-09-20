@@ -161,6 +161,21 @@ if (!mainSource.includes('parseStoredOptionValues(valueStr, availableOptions)')
   || !mainSource.includes('mergeOptionsWithStored(options, value)')) {
   failures.push('项目编辑表单未保留多人字段或历史人员选项');
 }
+if (!mainSource.includes('renderProjectCardIcons(project)')
+  || !mainSource.includes('await waitForCardIcons(tempContainer)')) {
+  failures.push('编辑卡片或图片导出未接入平台/方向图标');
+}
+if (!readonlySource.includes('renderProjectCardIcons(project)')
+  || !readonlySource.includes('await waitForCardIcons(target)')) {
+  failures.push('只读卡片或图片导出未接入平台/方向图标');
+}
+if (!entryStyles.includes("@import url('schedule.css')")) {
+  failures.push('主样式入口未加载卡片样式');
+}
+if (!fs.existsSync(path.join(clientDir, 'assets', 'card-icons', 'orientation-phone.png'))
+  || !productStyles.includes('project-tags')) {
+  failures.push('卡片图标资源或卡片标签布局缺失');
+}
 if (!entryStyles.includes("@import url('product-ui.css')")) {
   failures.push('主样式入口未加载 product-ui.css');
 }

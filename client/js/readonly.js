@@ -1,4 +1,5 @@
 import { escapeHtml, formatDate, getMonday } from './modules/utils.js';
+import { renderProjectCardIcons, waitForCardIcons } from './modules/cardIcons.js';
 
 const DEFAULT_ROLE_CATEGORIES = [
     { key: 'director', label: '导演' },
@@ -180,6 +181,7 @@ function cardHtml(project, date) {
         project.status ? `<span class="ro-chip">${escapeHtml(project.status)}</span>` : '',
         project.location ? `<span class="ro-chip">${escapeHtml(project.location)}</span>` : ''
     ].filter(Boolean).join('');
+    const mediaBadges = renderProjectCardIcons(project);
     return `
         <button type="button" class="ro-card ${project.status === '取消' ? 'cancelled' : ''}"
             data-project-id="${escapeHtml(project.id || '')}" data-date="${escapeHtml(date)}"
@@ -187,6 +189,7 @@ function cardHtml(project, date) {
             <span class="ro-card-title">${escapeHtml(project.name || '未命名项目')}</span>
             ${chips ? `<span class="ro-card-meta">${chips}</span>` : ''}
             ${people ? `<span class="ro-card-people">${escapeHtml(people)}</span>` : ''}
+            ${mediaBadges}
         </button>`;
 }
 
@@ -505,6 +508,7 @@ async function exportCurrentView() {
         target.style.maxWidth = 'none';
         elements.board.style.overflow = 'visible';
         elements.root.style.overflow = 'visible';
+        await waitForCardIcons(target);
         const baseScale = window.innerWidth <= 720 ? 1.4 : 2;
         const exportScale = Math.min(baseScale, Math.max(1, 8192 / exportWidth));
         const canvas = await window.html2canvas(target, {

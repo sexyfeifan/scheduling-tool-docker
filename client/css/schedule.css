@@ -231,6 +231,52 @@
     background: #A09484;
 }
 
+/* 卡片平台与拍摄方向图标：固定在 18px 安全框内，窄卡片自动换行。 */
+.card-media-badges {
+    display: inline-flex;
+    min-width: 0;
+    max-width: 100%;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px;
+    overflow: hidden;
+    vertical-align: middle;
+}
+
+.card-icon-badge {
+    display: inline-grid;
+    width: 18px;
+    height: 18px;
+    flex: 0 0 18px;
+    place-items: center;
+    overflow: hidden;
+    border-radius: 5px;
+}
+
+.card-icon-badge img {
+    display: block;
+    object-fit: contain;
+    pointer-events: none;
+    user-select: none;
+}
+
+.card-platform-icon img {
+    width: 15px;
+    height: 15px;
+}
+
+.card-orientation-icon img {
+    width: auto;
+    height: 16px;
+    max-width: 16px;
+    transform-origin: center;
+}
+
+.card-orientation-icon.is-landscape img {
+    transform: rotate(-90deg);
+}
+
 /* 卡片操作按钮 */
 .card-actions {
     margin-top: 12px;
@@ -285,4 +331,3 @@
     color: #9a3a3a;
     opacity: 0.7;
 }
-

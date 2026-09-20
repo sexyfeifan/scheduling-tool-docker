@@ -1,6 +1,6 @@
 # 罐头场通告排期 — Docker 版本
 
-> 当前版本：**v3.70** | Docker Hub: `sexyfeifan/scheduling-tool:3.70`
+> 当前版本：**v3.71** | Docker Hub: `sexyfeifan/scheduling-tool:3.71`
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/sexyfeifan/scheduling-tool)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
 [![Docker Image Size](https://img.shields.io/docker/image-size/sexyfeifan/scheduling-tool/latest)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
@@ -22,6 +22,7 @@
 - 人员排期矩阵（按自然月显示，按部门分组，角色颜色标记）
 - 项目添加 / 编辑 / 删除 / 复制（新增与移动免编辑密码确认）
 - 卡片按项目类型鲜艳配色（平面=绿 / 视频=粉 / 直播=蓝 / 试做=紫 / 特殊=橘），支持自定义颜色
+- 卡片以小图标显示微博、抖音、B 站、视频号、小红书投放平台，并用可旋转手机图标区分横屏与竖屏；自定义平台保留文字标签
 - 项目名称最多显示两行，窄列自动截断并保留完整详情
 - 人员姓名每行至多 2 人自动换行对齐
 - 新增/编辑项目按基础信息、地点与人员、项目属性分区，桌面双列、移动端单列展示
@@ -105,7 +106,7 @@ mkdir -p scheduling-tool && cd scheduling-tool
 cat > docker-compose.yml << 'EOF'
 services:
   scheduling-tool:
-    image: sexyfeifan/scheduling-tool:3.70
+    image: sexyfeifan/scheduling-tool:3.71
     container_name: scheduling-tool
     user: "0:0"
     ports:
@@ -174,7 +175,7 @@ docker buildx create --name multiarch-builder --use
 docker buildx build \
   --platform linux/amd64,linux/arm64 \
   --build-arg BUILD_DATE=$(date +%Y-%m-%d) \
-  -t sexyfeifan/scheduling-tool:3.70 \
+  -t sexyfeifan/scheduling-tool:3.71 \
   -t sexyfeifan/scheduling-tool:latest \
   --push .
 ```
