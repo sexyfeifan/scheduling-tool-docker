@@ -13,3 +13,4 @@
 **/test
 **/*.test.*
 **/coverage
+/历史版本
