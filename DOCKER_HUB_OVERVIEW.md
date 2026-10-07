@@ -9,7 +9,7 @@
 - 稳定标签：版本号标签与 `latest`
 
 ```bash
-docker pull sexyfeifan/scheduling-tool:3.71
+docker pull sexyfeifan/scheduling-tool:3.72
 ```
 
 ## Docker Compose
@@ -17,7 +17,7 @@ docker pull sexyfeifan/scheduling-tool:3.71
 ```yaml
 services:
   scheduling-tool:
-    image: sexyfeifan/scheduling-tool:3.71
+    image: sexyfeifan/scheduling-tool:3.72
     container_name: scheduling-tool
     user: "0:0"
     ports:

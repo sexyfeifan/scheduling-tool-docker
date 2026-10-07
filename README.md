@@ -1,6 +1,6 @@
 # 罐头场通告排期 — Docker 版本
 
-> 当前源码：**v3.72**（未发布镜像）| 上一次镜像发布记录：`sexyfeifan/scheduling-tool:3.71`
+> 当前版本：**v3.72** | Docker Hub: `sexyfeifan/scheduling-tool:3.72`（AMD64 / ARM64）
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/sexyfeifan/scheduling-tool)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
 [![Docker Image Size](https://img.shields.io/docker/image-size/sexyfeifan/scheduling-tool/latest)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
@@ -106,7 +106,7 @@ mkdir -p scheduling-tool && cd scheduling-tool
 cat > docker-compose.yml << 'EOF'
 services:
   scheduling-tool:
-    image: sexyfeifan/scheduling-tool:3.71
+    image: sexyfeifan/scheduling-tool:3.72
     container_name: scheduling-tool
     user: "0:0"
     ports:
@@ -137,7 +137,7 @@ cat > .env << 'EOF'
 BACKUP_PASSWORD=replace-with-a-strong-admin-password
 EOF
 
-# 启动已发布的 v3.71 镜像
+# 启动已发布的 v3.72 镜像
 docker compose up -d
 
 # 访问 http://localhost:3000
@@ -165,8 +165,8 @@ v3.62 起为兼容旧版本由 root 创建的 `data/` 与 `backups/` 目录，�
 
 ### 更新到最新版本
 
-v3.72 尚未上传 Docker Hub；请勿仅修改线上镜像标签为 `3.72` 后拉取。
-以下操作仅适用于已经发布的镜像；升级前请另存完整数据备份。
+v3.72 已上传 Docker Hub，`3.72` 与 `latest` 标签指向同一多架构镜像。
+将 Compose 中的镜像标签设为 `3.72` 后执行以下操作；升级前请另存完整数据备份，保留原有 `data/`、`backups/` 挂载和管理员密码。
 
 ```bash
 docker compose pull && docker compose up -d
