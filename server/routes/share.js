@@ -27,6 +27,7 @@ function resolveShareAccess(store, requestedPath, suppliedToken) {
 
 function sanitizeShareSettings(settings) {
   return {
+    typeColors: settings.typeColors || {},
     roleCategories: settings.roleCategories || [],
     commonLocations: settings.commonLocations || [],
     commonDirectors: settings.commonDirectors || [],

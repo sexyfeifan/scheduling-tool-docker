@@ -9,10 +9,12 @@ import { createPersonnelViewModule } from './modules/personnelView.js';
 import { initAnimalSelects } from './modules/animal-select.js';
 import {
     mergeOptionsWithStored,
+    getStoredRoleValue,
+    mergeProjectRoleValues,
     parseStoredOptionValues,
     serializeOptionValues
 } from './modules/formValues.js';
-import { renderProjectCardIcons, waitForCardIcons } from './modules/cardIcons.js';
+import { renderProjectCardIcons, resolvePlatformIcon, waitForCardIcons } from './modules/cardIcons.js';
 
 // XSS 安全：转义 HTML 特殊字符
 function escapeHtml(str) {
@@ -49,7 +51,7 @@ const DEFAULT_TYPE_COLORS = {
     '试做': '#8B5CF6',
     '特殊': '#FF8C00'
 };
-const DEFAULT_PLATFORMS = ['B站', '抖音', '小红书', '视频号'];
+const DEFAULT_PLATFORMS = ['微博', 'B站', '抖音', '小红书', '视频号'];
 let platforms = [...DEFAULT_PLATFORMS];
 const TYPE_COLOR_PALETTE = [
     '#10B981','#EC4899','#F59E0B','#8B5CF6','#FF8C00',
@@ -207,6 +209,7 @@ let currentYear = new Date().getFullYear();
 // 当前编辑的项目信息
 let currentEditingProject = null;
 let currentEditingDay = null;
+let projectSaveInFlight = false;
 
 // 拖拽相关变量
 let dragSrcElement = null;
@@ -302,7 +305,11 @@ function updateUndoButton() {
 const scheduleAPI = {
     getSchedules: (params = {}) => apiClient.getSchedules(params),
     createProject: (payload) => apiClient.createScheduleProject(payload),
-    saveSchedule: (payload) => withEditAccess(() => apiClient.saveSchedule(payload)),
+    updateProject: (id, payload) => withEditAccess(() => apiClient.updateScheduleProject(id, payload)),
+    saveSchedule: (payload) => {
+        const guarded = { expectedProjects: apiClient.getScheduleSnapshot(payload.date), ...payload };
+        return withEditAccess(() => apiClient.saveSchedule(guarded));
+    },
     deleteSchedule: (date) => withEditAccess(() => apiClient.deleteSchedule(date)),
     batchSchedules: (payload) => withEditAccess(() => apiClient.batchSchedules(payload)),
     moveProjects: (payload) => apiClient.batchSchedules(payload)
@@ -365,25 +372,10 @@ const backupAPI = {
 // 按日期持久化排期：无项目时删除当天记录，避免残留空数组数据
 async function persistScheduleDate(dateStr) {
     const projects = scheduleData[dateStr] || [];
-    if (projects.length === 0) {
-        try {
-            await withEditAccess(() => apiClient.deleteSchedule(dateStr));
-        } catch (error) {
-            // 如果后端该日期已不存在（404），视为成功
-            if (!/404|未找到/.test(error.message || '')) {
-                await withEditAccess(() => apiClient.saveSchedule({
-                    date: dateStr,
-                    projects: []
-                }));
-            }
-        }
-        return;
-    }
-
-    const saved = await withEditAccess(() => apiClient.saveSchedule({
+    const saved = await scheduleAPI.saveSchedule({
         date: dateStr,
         projects
-    }));
+    });
     if (saved && Array.isArray(saved.projects)) {
         scheduleData[dateStr] = saved.projects;
     }
@@ -397,11 +389,16 @@ function collectDatesFromStates(...states) {
     return [...new Set(states.flatMap((state) => Object.keys(state || {})))];
 }
 
-async function syncScheduleDates(dateList) {
+async function syncScheduleDates(dateList, expectedState) {
     const uniqueDates = [...new Set((dateList || []).filter(Boolean))];
-    for (const date of uniqueDates) {
-        await persistScheduleDate(date);
-    }
+    if (!uniqueDates.length) return;
+    const changes = uniqueDates.map(date => ({
+        date,
+        projects: JSON.parse(JSON.stringify(scheduleData[date] || [])),
+        expectedProjects: expectedState[date] || []
+    }));
+    const result = await withEditAccess(() => apiClient.saveScheduleDates(changes));
+    scheduleData = result.schedules;
 }
 
 function pushUndoSnapshot(label, beforeState, afterState) {
@@ -420,8 +417,18 @@ async function undoLastChange() {
         return;
     }
 
+    const current = cloneScheduleState();
+    const changedDates = collectDatesFromStates(snapshot.before, snapshot.after)
+        .filter(date => JSON.stringify(snapshot.before[date] || []) !== JSON.stringify(snapshot.after[date] || []));
     scheduleData = JSON.parse(JSON.stringify(snapshot.before));
-    await syncScheduleDates(collectDatesFromStates(snapshot.before, snapshot.after));
+    try {
+        await syncScheduleDates(changedDates, snapshot.after);
+    } catch (error) {
+        scheduleData = current;
+        undoManager.push(snapshot);
+        updateUndoButton();
+        throw error;
+    }
     renderSchedule();
     showToast(`已撤销：${snapshot.label}`, 'success');
 }
@@ -1172,12 +1179,14 @@ function connectSSE() {
         switch (data.type) {
             case 'scheduleUpdate':
                 // 更新本地数据
+                apiClient.rememberSchedule(data.date, data.projects);
                 scheduleData[data.date] = data.projects;
                 // 重新渲染当前周的视图
                 renderSchedule();
                 break;
             case 'scheduleDelete':
                 // 从本地数据中删除
+                apiClient.rememberSchedule(data.date, []);
                 delete scheduleData[data.date];
                 // 重新渲染当前周的视图
                 renderSchedule();
@@ -1185,6 +1194,7 @@ function connectSSE() {
             case 'settingsUpdate':
                 // 更新本地设置
                 window.__currentSettings = data.settings;
+                applyAppearanceSettings(data.settings);
                 syncApiReadOnlyState(data.settings.apiReadOnly);
                 roleCategories = data.settings.roleCategories || [];
                 renderRoleSettings(data.settings);
@@ -1386,6 +1396,7 @@ function createProjectCard(project, dateStr, projectIndex) {
     if (writeLocked) card.title = getScheduleWriteLockMessage();
     card.dataset.date = dateStr;
     card.dataset.index = projectIndex;
+    card.dataset.projectId = project.id;
     card.dataset.status = project.status || '待确认';
     if (project.type) card.dataset.type = project.type;
     
@@ -1413,7 +1424,7 @@ function createProjectCard(project, dateStr, projectIndex) {
     let staffInfo = '';
     const hasStartTime = project.startTime;
     const hasAnyRole = hasStartTime || cats.some(cat => {
-        const val = project[cat.key] || (project.customFields && project.customFields[cat.key]);
+        const val = getStoredRoleValue(project, cat.key);
         return val;
     });
 
@@ -1423,7 +1434,7 @@ function createProjectCard(project, dateStr, projectIndex) {
             staffInfo += `<div class="staff-row"><span class="staff-label">时间：</span><span class="staff-names-grid"><span class="staff-pair"><span class="staff-dot" style="display:inline-block;width:7px;height:7px;min-width:7px;border-radius:50%;background:#FFD700">&nbsp;</span><span class="staff-name" style="font-family:system-ui,-apple-system,sans-serif">${escapeHtml(project.startTime)}</span></span></span></div>`;
         }
         cats.forEach(cat => {
-            const val = project[cat.key] || (project.customFields && project.customFields[cat.key]);
+            const val = getStoredRoleValue(project, cat.key);
             if (val) {
                 const c = ROLE_STAFF_COLORS[cat.key] || '#999';
                 const names = String(val).split(/、|，|,|\//).map(n => n.trim()).filter(Boolean);
@@ -1793,6 +1804,7 @@ function setupEventListeners() {
     if (resetTypeColorsBtn) {
         resetTypeColorsBtn.addEventListener('click', () => {
             typeColors = { ...DEFAULT_TYPE_COLORS };
+            window.typeColors = typeColors;
             renderProjectTypes();
             renderPlatforms();
             renderSchedule();
@@ -1812,6 +1824,7 @@ function setupEventListeners() {
     if (resetPlatformsBtn) {
         resetPlatformsBtn.addEventListener('click', () => {
             platforms = [...DEFAULT_PLATFORMS];
+            window.platforms = platforms;
             renderPlatforms();
             showToast('已还原默认平台', 'success');
         });
@@ -1836,6 +1849,7 @@ function setupEventListeners() {
     const orientationDiv = document.getElementById('project-orientation-options');
     if (orientationDiv) {
         orientationDiv.querySelectorAll('.tag-btn').forEach(btn => {
+            btn.innerHTML = `${renderProjectCardIcons({ orientations: [btn.dataset.value] })}<span>${escapeHtml(btn.dataset.value)}</span>`;
             btn.addEventListener('click', () => btn.classList.toggle('active'));
         });
     }
@@ -2288,7 +2302,7 @@ let editProjectGroupEntries = [];
 // 编辑项目
 function editProject(dateStr, projectIndex) {
     const project = scheduleData[dateStr][projectIndex];
-    currentEditingProject = { date: dateStr, index: projectIndex };
+    currentEditingProject = { date: dateStr, index: projectIndex, id: project.id, original: JSON.parse(JSON.stringify(project)) };
     
     // 更新选项
     updateProjectFormOptions(project);
@@ -2326,7 +2340,7 @@ function editProject(dateStr, projectIndex) {
     if (platformOpts2) {
         platformOpts2.style.display = hasPlatforms ? 'flex' : 'none';
         if (hasPlatforms) {
-            renderPlatformOptions();
+            renderPlatformOptions(project.platforms);
             platformOpts2.querySelectorAll('.tag-btn').forEach(btn => {
                 if (project.platforms.includes(btn.dataset.value)) btn.classList.add('active');
             });
@@ -2360,7 +2374,7 @@ function editProject(dateStr, projectIndex) {
         for (const [d, projects] of Object.entries(scheduleData)) {
             projects.forEach((p, i) => {
                 if (p.name === editProjectCurrentName && !(d === dateStr && i === projectIndex)) {
-                    editProjectGroupEntries.push({ date: d, index: i, project: p });
+                    editProjectGroupEntries.push({ date: d, index: i, project: JSON.parse(JSON.stringify(p)) });
                 }
             });
         }
@@ -2389,17 +2403,16 @@ function editProject(dateStr, projectIndex) {
 
 // 保存项目
 async function saveProject() {
+    if (projectSaveInFlight) return;
     const beforeState = cloneScheduleState();
-    const originalProject = currentEditingProject
-        && scheduleData[currentEditingProject.date]
-        && scheduleData[currentEditingProject.date][currentEditingProject.index];
+    let undoBefore = beforeState;
+    const originalProject = currentEditingProject && currentEditingProject.original;
     const roleValues = getProjectRoleValues();
     const project = {
-        ...(originalProject || {}),
+        ...mergeProjectRoleValues(originalProject || {}, roleValues),
         id: (originalProject && originalProject.id) || createProjectId(),
         name: projectNameInput.value,
         location: getCheckedValues(locationOptionsDiv),
-        ...roleValues,
         laodao: projectLaodaoCheckbox.checked,
         isAdvertiser: projectAdvertiserCheckbox ? projectAdvertiserCheckbox.checked : false,
         advertiserNo: (projectAdvertiserCheckbox && projectAdvertiserCheckbox.checked && projectAdvertiserNoInput) ? projectAdvertiserNoInput.value.trim() : '',
@@ -2438,57 +2451,44 @@ async function saveProject() {
         projectDate = formatDate(weekDates[0]);
     }
     
+    projectSaveInFlight = true;
+    const submitButton = projectForm.querySelector('button[type="submit"]');
+    if (submitButton) submitButton.disabled = true;
     try {
-        const sourceDate = currentEditingProject ? currentEditingProject.date : null;
-
         if (currentEditingProject) {
-            // 更新现有项目
-            if (!scheduleData[currentEditingProject.date]) {
-                scheduleData[currentEditingProject.date] = [];
-            }
-            scheduleData[currentEditingProject.date][currentEditingProject.index] = project;
-            
-            // 如果日期改变了，需要移动项目到新的日期
-            if (currentEditingProject.date !== projectDate) {
-                // 从原日期移除项目
-                scheduleData[currentEditingProject.date].splice(currentEditingProject.index, 1);
-                if (scheduleData[currentEditingProject.date].length === 0) {
-                    delete scheduleData[currentEditingProject.date];
-                }
-                
-                // 添加到新日期
-                if (!scheduleData[projectDate]) {
-                    scheduleData[projectDate] = [];
-                }
-                scheduleData[projectDate].push(project);
-            }
-
-            // 编辑现有项目仍属于受保护操作。
-            await persistScheduleDate(projectDate);
-            // 如果是跨日期编辑，还要同步源日期，防止源日期残留旧项目
-            if (sourceDate && sourceDate !== projectDate) {
-                await persistScheduleDate(sourceDate);
-            }
+            const result = await scheduleAPI.updateProject(currentEditingProject.id, {
+                sourceDate: currentEditingProject.date,
+                date: projectDate,
+                project,
+                expectedProject: originalProject
+            });
+            scheduleData = result.schedules;
+            undoBefore = result.beforeSchedules;
         } else {
             // 新增使用追加式免密接口，服务器会生成全局唯一 ID 并返回当天完整数据。
             const result = await scheduleAPI.createProject({ date: projectDate, project });
             scheduleData[projectDate] = result.projects;
+            undoBefore = cloneScheduleState();
+            undoBefore[projectDate] = result.beforeProjects;
         }
         
         // 关闭模态框并重新渲染
         projectModal.style.display = 'none';
-        pushUndoSnapshot(currentEditingProject ? '编辑项目' : '新增项目', beforeState, scheduleData);
+        pushUndoSnapshot(currentEditingProject ? '编辑项目' : '新增项目', undoBefore, scheduleData);
         renderSchedule();
 
         // 项目组同步检查
         if (editProjectGroupEntries.length > 0 && editProjectCurrentName && currentEditingProject) {
-            const origProject = beforeState[currentEditingProject.date] && beforeState[currentEditingProject.date][currentEditingProject.index];
+            const origProject = originalProject;
             if (origProject) {
                 const changes = [];
-                const fields = ['name','location','director','photographer','production','rd','operational','audio','business','type','startTime','status','laodao','isAdvertiser','advertiserNo'];
+                const fields = [...new Set(['name','location','director','photographer','production','rd','operational','audio','business','type','startTime','status','laodao','isAdvertiser','advertiserNo', ...roleCategories.map(cat => cat.key)])];
                 fields.forEach(f => {
-                    if (JSON.stringify(project[f]) !== JSON.stringify(origProject[f])) {
-                        changes.push({ field: f, from: origProject[f], to: project[f] });
+                    const isRole = roleCategories.some(cat => cat.key === f);
+                    const from = isRole ? getStoredRoleValue(origProject, f) : origProject[f];
+                    const to = isRole ? getStoredRoleValue(project, f) : project[f];
+                    if (JSON.stringify(to) !== JSON.stringify(from)) {
+                        changes.push({ field: f, from, to });
                     }
                 });
                 ['platforms','orientations'].forEach(f => {
@@ -2507,8 +2507,11 @@ async function saveProject() {
         showToast(currentEditingProject ? '项目已更新' : '项目已创建', 'success');
     } catch (error) {
         console.error('保存项目时出错:', error);
-        scheduleData = beforeState;
+        if (error.code === 'SCHEDULE_CONFLICT') await loadScheduleData();
         showToast(error.message || '保存项目时出错，请重试', 'error');
+    } finally {
+        projectSaveInFlight = false;
+        if (submitButton) submitButton.disabled = false;
     }
 }
 
@@ -2519,7 +2522,7 @@ function showSyncDialog(changes, project, currentDate, currentIndex) {
     
     const changesDiv = document.getElementById('sync-changes');
     if (changesDiv) {
-        const fieldLabels = {name:'名称',location:'拍摄地',director:'导演',photographer:'摄影',production:'制片',rd:'研发',operational:'运营',audio:'录音',business:'商务',type:'类型',startTime:'开始时间',status:'状态',laodao:'老刀出镜',isAdvertiser:'广告商单',advertiserNo:'项目号',platforms:'投放平台',orientations:'拍摄方向'};
+        const fieldLabels = {name:'名称',location:'拍摄地',director:'导演',photographer:'摄影',production:'制片',rd:'研发',operational:'运营',audio:'录音',business:'商务',type:'类型',startTime:'开始时间',status:'状态',laodao:'老刀出镜',isAdvertiser:'广告商单',advertiserNo:'项目号',platforms:'投放平台',orientations:'拍摄方向', ...Object.fromEntries(roleCategories.map(cat => [cat.key, cat.label]))};
         changesDiv.innerHTML = changes.map(c => {
             const label = fieldLabels[c.field] || c.field;
             const from = Array.isArray(c.from) ? c.from.join(', ') : (c.from || '空');
@@ -2578,35 +2581,41 @@ function showSyncDialog(changes, project, currentDate, currentIndex) {
     };
 }
 
-function applySyncToAll(changes) {
-    applySyncToSelected(changes, editProjectGroupEntries.map((_, i) => i));
+async function applySyncToAll(changes) {
+    await applySyncToSelected(changes, editProjectGroupEntries.map((_, i) => i));
 }
 
-function applySyncToSelected(changes, indices) {
+async function applySyncToSelected(changes, indices) {
     const beforeState = cloneScheduleState();
-    let syncCount = 0;
-    
-    indices.forEach(idx => {
-        const entry = editProjectGroupEntries[idx];
-        if (!entry) return;
-        const projects = scheduleData[entry.date];
-        if (!projects || !projects[entry.index]) return;
-        
-        changes.forEach(c => {
-            if (Array.isArray(c.to)) {
-                projects[entry.index][c.field] = [...c.to];
-            } else {
-                projects[entry.index][c.field] = c.to;
+    const nextState = cloneScheduleState();
+    const changedDates = new Set();
+    const entries = indices.map(idx => editProjectGroupEntries[idx]).filter(Boolean);
+    try {
+        for (const entry of entries) {
+            const project = (nextState[entry.date] || []).find(item => item.id === entry.project.id);
+            if (!project || JSON.stringify(project) !== JSON.stringify(entry.project)) {
+                throw new Error('同名日程已发生变化，请重新打开项目；本次未同步');
             }
-        });
-        syncCount++;
-        
-        persistScheduleDate(entry.date);
-    });
-    
-    pushUndoSnapshot('同步项目组', beforeState, cloneScheduleState());
-    renderSchedule();
-    showToast(`已同步 ${syncCount} 个日程`, 'success');
+            changes.forEach(change => {
+                const role = roleCategories.find(cat => cat.key === change.field);
+                if (role) Object.assign(project, mergeProjectRoleValues(project, { [change.field]: change.to }));
+                else project[change.field] = change.to;
+            });
+            changedDates.add(entry.date);
+        }
+        if (!entries.length) return;
+        const payload = [...changedDates].map(date => ({ date, projects: nextState[date], expectedProjects: beforeState[date] }));
+        const result = await withEditAccess(() => apiClient.saveScheduleDates(payload));
+        scheduleData = result.schedules;
+        const undoBefore = cloneScheduleState();
+        changedDates.forEach(date => { undoBefore[date] = beforeState[date]; });
+        pushUndoSnapshot('同步项目组', undoBefore, cloneScheduleState());
+        renderSchedule();
+        showToast(`已同步 ${entries.length} 个日程`, 'success');
+    } catch (error) {
+        await loadScheduleData();
+        showToast(error.message || '项目组同步失败，本次未同步', 'error');
+    }
 }
 
 // 显示设置模态框
@@ -3827,7 +3836,10 @@ async function saveSettings() {
     try {
         const payload = {
             roleCategories: cats,
-            customRoleOptions
+            customRoleOptions,
+            platforms: [...platforms],
+            projectTypes: getProjectTypes(),
+            typeColors: { ...typeColors }
         };
 
         // 保留 location 的 commonLocations 字段兼容
@@ -3840,6 +3852,7 @@ async function saveSettings() {
 
         const settings = await settingAPI.getSettings();
         window.__currentSettings = settings;
+        applyAppearanceSettings(settings);
         roleCategories = settings.roleCategories || [];
 
         renderRoleSettings(settings);
@@ -3858,6 +3871,7 @@ async function loadSettings() {
     try {
         const settings = await settingAPI.getSettings();
         window.__currentSettings = settings;
+        applyAppearanceSettings(settings);
         syncApiReadOnlyState(settings.apiReadOnly);
         roleCategories = settings.roleCategories || [];
 
@@ -4098,17 +4112,34 @@ function renderPlatforms() {
     });
 }
 
-function renderPlatformOptions() {
+function applyAppearanceSettings(settings) {
+    const editingType = projectModal.style.display === 'block' ? projectTypeSelect.value : '';
+    platforms = [...(settings.platforms || DEFAULT_PLATFORMS)];
+    typeColors = { ...DEFAULT_TYPE_COLORS, ...(settings.typeColors || {}) };
+    window.platforms = platforms;
+    window.typeColors = typeColors;
+    updateProjectTypeSelect([...new Set([...(settings.projectTypes || Object.keys(DEFAULT_TYPE_COLORS)), editingType].filter(Boolean))]);
+    renderProjectTypes();
+    renderPlatforms();
+}
+
+function renderPlatformOptions(stored = []) {
     const container = document.getElementById('project-platform-options');
     if (!container) return;
     container.innerHTML = '';
-    platforms.forEach(p => {
+    // 渠道是完整标签，不能按人名分隔符拆开；历史选项也必须可回填。
+    [...new Set([...platforms, ...stored])].forEach(p => {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'tag-btn';
         btn.dataset.value = p;
-        btn.textContent = p;
-        btn.addEventListener('click', () => btn.classList.toggle('active'));
+        btn.innerHTML = `${resolvePlatformIcon(p) ? renderProjectCardIcons({ platforms: [p] }) : ''}<span>${escapeHtml(p)}</span>`;
+        btn.classList.toggle('active', stored.includes(p));
+        btn.setAttribute('aria-pressed', String(stored.includes(p)));
+        btn.addEventListener('click', () => {
+            btn.classList.toggle('active');
+            btn.setAttribute('aria-pressed', String(btn.classList.contains('active')));
+        });
         container.appendChild(btn);
     });
 }
@@ -4134,12 +4165,7 @@ function renderProjectRoleFields(settings, projectData) {
 
     cats.forEach(cat => {
         const options = getRoleOptions(settings, cat);
-        const value = projectData
-            ? projectData[cat.key]
-                || (projectData.customFields && projectData.customFields[cat.key])
-                || (projectData.legacyFields && projectData.legacyFields[cat.key])
-                || ''
-            : '';
+        const value = getStoredRoleValue(projectData, cat.key);
         const visibleOptions = mergeOptionsWithStored(options, value);
         const group = document.createElement('div');
         group.className = 'form-group';
@@ -4188,10 +4214,7 @@ function setProjectRoleValues(projectData) {
     projectRoleFieldsDiv.querySelectorAll('.checkbox-group').forEach(container => {
         const key = container.dataset.roleKey;
         if (key) {
-            const value = projectData[key]
-                || (projectData.customFields && projectData.customFields[key])
-                || (projectData.legacyFields && projectData.legacyFields[key])
-                || '';
+            const value = getStoredRoleValue(projectData, key);
             setCheckedValues(container, value);
         }
     });
@@ -4199,6 +4222,11 @@ function setProjectRoleValues(projectData) {
 
 // 更新项目表单选项
 function updateProjectFormOptions(projectData = null) {
+    // 实时设置通知不能覆盖正在填写的表单草稿。
+    const draft = !projectData && projectModal.style.display === 'block' ? {
+        location: getCheckedValues(locationOptionsDiv), ...getProjectRoleValues(), type: projectTypeSelect.value
+    } : null;
+    projectData = projectData || draft;
     const settings = window.__currentSettings || {};
     const locations = (settings.commonLocations || []);
     const selectedLocation = projectData ? projectData.location || '' : '';
@@ -4207,6 +4235,14 @@ function updateProjectFormOptions(projectData = null) {
     renderRadioGroup(locationOptionsDiv, visibleLocations);
     markHistoricalOptions(locationOptionsDiv, locations);
     renderProjectRoleFields(settings, projectData);
+    const selectedType = projectData ? projectData.type || '' : projectTypeSelect.value;
+    const types = settings.projectTypes || getProjectTypes();
+    updateProjectTypeSelect([...new Set([...types, selectedType].filter(Boolean))]);
+    if (draft) {
+        setCheckedValues(locationOptionsDiv, draft.location);
+        setProjectRoleValues(draft);
+        projectTypeSelect.value = draft.type;
+    }
 }
 
 // 初始化开始时间选项
@@ -4243,7 +4279,9 @@ async function loadScheduleData() {
 
 // 删除项目（带确认对话框）
 async function deleteProject(dateStr, projectIndex) {
-    const project = scheduleData[dateStr][projectIndex];
+    const project = scheduleData[dateStr]?.[projectIndex];
+    if (!project) return;
+    const expectedProject = JSON.stringify(project);
     const projectName = project ? project.name : '该项目';
     
     // 创建自定义确认对话框
@@ -4291,7 +4329,11 @@ async function deleteProject(dateStr, projectIndex) {
         document.body.removeChild(modal);
         const beforeState = cloneScheduleState();
         try {
-            scheduleData[dateStr].splice(projectIndex, 1);
+            const index = (scheduleData[dateStr] || []).findIndex(item => item.id === project.id);
+            if (index < 0 || JSON.stringify(scheduleData[dateStr][index]) !== expectedProject) {
+                throw new Error('项目已发生变化，请刷新后重新确认删除');
+            }
+            scheduleData[dateStr].splice(index, 1);
             if (scheduleData[dateStr].length === 0) {
                 delete scheduleData[dateStr];
             }
@@ -4597,8 +4639,9 @@ async function handleDrop(e) {
     // 如果不是同一个元素
     if (dragSrcElement !== this) {
         // 获取源数据
+        if (!dragSrcElement) return false;
         const srcDate = dragSrcElement.dataset.date;
-        const srcIndex = parseInt(dragSrcElement.dataset.index);
+        const projectId = dragSrcElement.dataset.projectId;
         
         // 获取目标日期
         const weekDates = getWeekDates(currentMonday);
@@ -4615,9 +4658,8 @@ async function handleDrop(e) {
         }
         
         if (targetDate) {
-            const beforeState = cloneScheduleState();
             try {
-                const project = scheduleData[srcDate][srcIndex];
+                const project = (scheduleData[srcDate] || []).find(item => item.id === projectId);
                 if (!project || !project.id) throw new Error('项目缺少稳定 ID，请刷新页面后重试');
 
                 const result = await scheduleAPI.moveProjects({
@@ -4627,8 +4669,8 @@ async function handleDrop(e) {
                 });
                 if (!result || result.affected !== 1) throw new Error('服务器未能移动该项目，请刷新页面后重试');
 
-                scheduleData = await scheduleAPI.getSchedules();
-                pushUndoSnapshot('拖拽移动项目', beforeState, cloneScheduleState());
+                scheduleData = result.schedules;
+                pushUndoSnapshot('拖拽移动项目', result.beforeSchedules, cloneScheduleState());
                 renderSchedule();
                 showToast('项目已移动', 'success');
             } catch (error) {
@@ -4642,7 +4684,7 @@ async function handleDrop(e) {
 }
 
 // 移动端长按拖拽 — 底部日期选择面板
-function showMobileMoveSheet(srcDate, srcIndex, cardEl) {
+function showMobileMoveSheet(srcDate, _srcIndex, cardEl) {
     if (navigator.vibrate) navigator.vibrate(50);
     cardEl.classList.add('dragging');
 
@@ -4678,7 +4720,7 @@ function showMobileMoveSheet(srcDate, srcIndex, cardEl) {
         btn.disabled = isSrc;
         btn.innerHTML = `<span style="font-size:11px;">${dayNames[i]}</span><span style="font-size:16px;">${d.getDate()}</span>`;
         if (!isSrc) {
-            btn.addEventListener('click', () => moveProjectToDate(srcDate, srcIndex, dateStr, sheet, cardEl));
+            btn.addEventListener('click', () => moveProjectToDate(srcDate, dateStr, sheet, cardEl));
         }
         grid.appendChild(btn);
     });
@@ -4706,7 +4748,7 @@ function showMobileMoveSheet(srcDate, srcIndex, cardEl) {
     document.body.appendChild(sheet);
 }
 
-async function moveProjectToDate(srcDate, srcIndex, targetDate, sheetEl, cardEl) {
+async function moveProjectToDate(srcDate, targetDate, sheetEl, cardEl) {
     if (srcDate === targetDate) return;
     if (isScheduleWriteLocked()) {
         showToast(getScheduleWriteLockMessage(), 'warning');
@@ -4715,9 +4757,8 @@ async function moveProjectToDate(srcDate, srcIndex, targetDate, sheetEl, cardEl)
         sheetEl.remove();
         return;
     }
-    const beforeState = cloneScheduleState();
     try {
-        const project = scheduleData[srcDate][srcIndex];
+        const project = (scheduleData[srcDate] || []).find(item => item.id === cardEl.dataset.projectId);
         if (!project || !project.id) throw new Error('项目缺少稳定 ID，请刷新页面后重试');
         const result = await scheduleAPI.moveProjects({
             action: 'move',
@@ -4725,8 +4766,8 @@ async function moveProjectToDate(srcDate, srcIndex, targetDate, sheetEl, cardEl)
             params: { targetDate }
         });
         if (!result || result.affected !== 1) throw new Error('服务器未能移动该项目，请刷新页面后重试');
-        scheduleData = await scheduleAPI.getSchedules();
-        pushUndoSnapshot('触摸移动项目', beforeState, cloneScheduleState());
+        scheduleData = result.schedules;
+        pushUndoSnapshot('触摸移动项目', result.beforeSchedules, cloneScheduleState());
         renderSchedule();
         showToast('项目已移动', 'success');
     } catch (error) {
@@ -5521,7 +5562,7 @@ function showNoticeModal(dateStr) {
             ];
             const cats = (roleCategories || []).filter(c => c.key !== 'location');
             cats.forEach(cat => {
-                const val = p[cat.key] || (p.customFields && p.customFields[cat.key]);
+                const val = getStoredRoleValue(p, cat.key);
                 if (val) meta.push(`${escapeHtml(cat.label)}: ${escapeHtml(val)}`);
             });
             if (p.type) meta.push(`类型: ${escapeHtml(p.type)}`);
@@ -5559,7 +5600,7 @@ function showNoticeModal(dateStr) {
                 ];
                 const cats = (roleCategories || []).filter(c => c.key !== 'location');
                 cats.forEach(cat => {
-                    const val = p[cat.key] || (p.customFields && p.customFields[cat.key]);
+                    const val = getStoredRoleValue(p, cat.key);
                     if (val) metaParts.push(`${cat.label}: ${val}`);
                 });
                 if (p.type) metaParts.push(`类型: ${p.type}`);

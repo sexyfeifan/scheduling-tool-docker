@@ -10,6 +10,21 @@ export function createApiClient({
     getAdminPassword,
     getEditPassword
 }) {
+    let knownSchedules = {};
+    const clone = value => JSON.parse(JSON.stringify(value));
+    function rememberSchedules(schedules, replace = false) {
+        if (replace) knownSchedules = {};
+        Object.entries(schedules || {}).forEach(([date, projects]) => {
+            if (Array.isArray(projects)) knownSchedules[date] = clone(projects);
+        });
+        return schedules;
+    }
+    async function saveDate(payload) {
+        const body = { expectedProjects: clone(knownSchedules[payload.date] || []), ...payload };
+        const result = await request('/schedules', { method: 'POST', body: JSON.stringify(body) });
+        if (Array.isArray(result.projects)) knownSchedules[payload.date] = clone(result.projects);
+        return result;
+    }
     async function request(path, options = {}) {
         const method = options.method || 'GET';
         const headers = buildHeaders({
@@ -86,30 +101,52 @@ export function createApiClient({
         version: () => request('/version'),
         getSchedules: (params = {}) => {
             const query = new URLSearchParams(params).toString();
-            return request(`/schedules${query ? `?${query}` : ''}`);
+            return request(`/schedules${query ? `?${query}` : ''}`).then(data => rememberSchedules(data, !query));
         },
         fetchSchedules: (startDate, endDate) => {
             const params = new URLSearchParams();
             if (startDate) params.append('startDate', startDate);
             if (endDate) params.append('endDate', endDate);
             const query = params.toString();
-            return request(`/schedules${query ? `?${query}` : ''}`);
+            return request(`/schedules${query ? `?${query}` : ''}`).then(data => rememberSchedules(data, !query));
         },
-        saveSchedule: (payload) => request('/schedules', {
-            method: 'POST',
-            body: JSON.stringify(payload)
-        }),
-        createScheduleProject: (payload) => request('/schedules/projects', {
-            method: 'POST',
-            body: JSON.stringify(payload)
-        }),
-        deleteSchedule: (date) => request(`/schedules/${date}`, {
-            method: 'DELETE'
-        }),
-        batchSchedules: (payload) => request('/schedules/batch', {
-            method: 'POST',
-            body: JSON.stringify(payload)
-        }),
+        rememberSchedule: (date, projects) => { knownSchedules[date] = clone(projects || []); },
+        getScheduleSnapshot: (date) => clone(knownSchedules[date] || []),
+        saveSchedule: saveDate,
+        updateScheduleProject: async (id, payload) => {
+            const result = await request(`/schedules/projects/${encodeURIComponent(id)}`, {
+                method: 'PATCH', body: JSON.stringify(payload)
+            });
+            rememberSchedules(result.schedules, true);
+            return result;
+        },
+        saveScheduleDates: async (changes) => {
+            const result = await request('/schedules/dates', {
+                method: 'POST', body: JSON.stringify({ changes })
+            });
+            rememberSchedules(result.schedules, true);
+            return result;
+        },
+        createScheduleProject: async (payload) => {
+            const result = await request('/schedules/projects', { method: 'POST', body: JSON.stringify(payload) });
+            knownSchedules[payload.date] = clone(result.projects);
+            return result;
+        },
+        deleteSchedule: async (date) => {
+            const result = await request(`/schedules/${date}`, {
+                method: 'DELETE', body: JSON.stringify({ expectedProjects: clone(knownSchedules[date] || []) })
+            });
+            knownSchedules[date] = [];
+            return result;
+        },
+        batchSchedules: async (payload) => {
+            const result = await request('/schedules/batch', {
+                method: 'POST',
+                body: JSON.stringify(payload)
+            });
+            if (result.schedules) rememberSchedules(result.schedules, true);
+            return result;
+        },
         getSettings: () => request('/settings'),
         saveSettings: (payload) => request('/settings', {
             method: 'POST',

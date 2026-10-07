@@ -1,10 +1,81 @@
 const express = require('express');
+const { isDeepStrictEqual } = require('node:util');
 
-const { generateId, isValidDateString, normalizeProjects } = require('../utils/normalize');
+const { generateId, isValidDateString, normalizeProject, normalizeProjects } = require('../utils/normalize');
 const { addHistoryRecord } = require('../utils/historyHelper');
 
 function createSchedulesRouter({ store, sendUpdateToClients, requireEditAccess }) {
   const router = express.Router();
+
+  function conflict(res) {
+    return res.status(409).json({ code: 'SCHEDULE_CONFLICT', message: '排期已被其他页面修改，请刷新数据后再操作；本次没有覆盖现有数据' });
+  }
+
+  // 编辑与改日期合并为一次事务，并校验打开表单时的项目快照。
+  router.patch('/projects/:id', requireEditAccess, (req, res) => {
+    const { sourceDate, date, project, expectedProject } = req.body || {};
+    if (!isValidDateString(sourceDate) || !isValidDateString(date)
+      || !project || typeof project !== 'object' || Array.isArray(project)
+      || !expectedProject || typeof expectedProject !== 'object' || Array.isArray(expectedProject)) {
+      return res.status(400).json({ message: '需要有效日期、项目内容及编辑前的项目快照' });
+    }
+    const schedules = store.readSchedules();
+    const beforeSchedules = {};
+    schedules.forEach(item => { beforeSchedules[item.date] = JSON.parse(JSON.stringify(item.projects)); });
+    const source = schedules.find(item => item.date === sourceDate);
+    const index = source ? source.projects.findIndex(item => item.id === req.params.id) : -1;
+    if (index < 0 || !isDeepStrictEqual(source.projects[index], expectedProject)) return conflict(res);
+    const updated = normalizeProject(project, { id: req.params.id });
+    if (!updated.name) return res.status(400).json({ message: '项目名称不能为空' });
+    let target = schedules.find(item => item.date === date);
+    if (sourceDate !== date && target && target.projects.length >= 500) {
+      return res.status(409).json({ message: '目标日期项目数量已达到上限（500）' });
+    }
+    source.projects.splice(index, 1);
+    if (!target) {
+      target = { id: generateId('schedule'), date, projects: [] };
+      schedules.push(target);
+    }
+    if (sourceDate === date) target.projects.splice(index, 0, updated);
+    else target.projects.push(updated);
+    store.writeSchedules(schedules.filter(item => item.projects.length > 0));
+    addHistoryRecord(store, req, 'schedule', '编辑项目', `编辑 ${updated.name}：${sourceDate} → ${date}`, '', date);
+    sendUpdateToClients({ type: 'batch', action: 'edit', affected: 1 });
+    const scheduleMap = {};
+    store.readSchedules().forEach(item => { scheduleMap[item.date] = item.projects; });
+    res.json({ message: '项目已更新', project: updated, schedules: scheduleMap, beforeSchedules });
+  });
+
+  // 撤销等涉及多日期的保存：先校验全部快照，再整体提交。
+  router.post('/dates', requireEditAccess, (req, res) => {
+    const changes = req.body && req.body.changes;
+    if (!Array.isArray(changes) || !changes.length || changes.length > 366
+      || changes.some(item => !item || !isValidDateString(item.date)
+        || !Array.isArray(item.projects) || item.projects.length > 500 || !Array.isArray(item.expectedProjects))
+      || new Set(changes.map(item => item.date)).size !== changes.length) {
+      return res.status(400).json({ message: '日期变更列表或排期快照无效' });
+    }
+    const all = store.readSchedules();
+    for (const change of changes) {
+      const current = all.find(item => item.date === change.date);
+      if (!isDeepStrictEqual(current ? current.projects : [], change.expectedProjects)) return conflict(res);
+    }
+    const changedDates = new Set(changes.map(item => item.date));
+    const next = all.filter(item => !changedDates.has(item.date));
+    const usedIds = next.flatMap(item => item.projects.map(project => project.id));
+    for (const change of changes) {
+      const current = all.find(item => item.date === change.date);
+      const projects = normalizeProjects(change.projects, { reservedIds: usedIds });
+      usedIds.push(...projects.map(project => project.id));
+      if (projects.length) next.push({ id: current ? current.id : generateId('schedule'), date: change.date, projects });
+    }
+    store.writeSchedules(next);
+    sendUpdateToClients({ type: 'batch', action: 'saveDates', affected: changes.length });
+    addHistoryRecord(store, req, 'schedule', '保存多日排期', `保存 ${changes.length} 个日期的排期`);
+    const schedules = {};
+    store.readSchedules().forEach(item => { schedules[item.date] = item.projects; });
+    res.json({ message: '保存成功', schedules });
+  });
 
   router.get('/', (req, res) => {
     const { startDate, endDate } = req.query;
@@ -56,7 +127,7 @@ function createSchedulesRouter({ store, sendUpdateToClients, requireEditAccess }
     const detail = `新增 ${date} 项目：${createdProject.name}`;
     addHistoryRecord(store, req, 'schedule', '新增项目', detail, detail, date);
     sendUpdateToClients({ type: 'scheduleUpdate', date, projects });
-    res.json({ message: '项目创建成功', date, project: createdProject, projects });
+    res.json({ message: '项目创建成功', date, project: createdProject, projects, beforeProjects: currentProjects });
   });
 
   router.post('/', requireEditAccess, (req, res) => {
@@ -66,6 +137,10 @@ function createSchedulesRouter({ store, sendUpdateToClients, requireEditAccess }
     }
 
     const existing = store.readScheduleByDate(date);
+    if (Object.prototype.hasOwnProperty.call(req.body, 'expectedProjects')) {
+      if (!Array.isArray(req.body.expectedProjects)) return res.status(400).json({ message: '排期快照必须为数组' });
+      if (!isDeepStrictEqual(existing ? existing.projects : [], req.body.expectedProjects)) return conflict(res);
+    }
     const reservedIds = store.readSchedules()
       .filter((schedule) => schedule.date !== date)
       .flatMap((schedule) => schedule.projects.map((project) => project.id).filter(Boolean));
@@ -79,7 +154,8 @@ function createSchedulesRouter({ store, sendUpdateToClients, requireEditAccess }
 
     const before = existing ? existing.projects : null;
 
-    store.writeScheduleDate(date, existing ? existing.id : generateId('schedule'), normalizedProjects);
+    if (normalizedProjects.length) store.writeScheduleDate(date, existing ? existing.id : generateId('schedule'), normalizedProjects);
+    else store.deleteScheduleDate(date);
 
     const detail = buildSaveDetail(date, before, normalizedProjects);
     addHistoryRecord(store, req, 'schedule', '保存排期', detail, detail, date);
@@ -95,6 +171,10 @@ function createSchedulesRouter({ store, sendUpdateToClients, requireEditAccess }
     }
 
     const existing = store.readScheduleByDate(date);
+    if (req.body && Object.prototype.hasOwnProperty.call(req.body, 'expectedProjects')) {
+      if (!Array.isArray(req.body.expectedProjects)) return res.status(400).json({ message: '排期快照必须为数组' });
+      if (!isDeepStrictEqual(existing ? existing.projects : [], req.body.expectedProjects)) return conflict(res);
+    }
     if (!existing) {
       return res.status(404).json({ message: '未找到指定日期的排期数据' });
     }

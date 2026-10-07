@@ -1,5 +1,6 @@
 import { escapeHtml, formatDate, getMonday } from './modules/utils.js';
 import { renderProjectCardIcons, waitForCardIcons } from './modules/cardIcons.js';
+import { getStoredRoleValue } from './modules/formValues.js';
 
 const DEFAULT_ROLE_CATEGORIES = [
     { key: 'director', label: '导演' },
@@ -117,13 +118,15 @@ function splitNames(value) {
 function projectPeople(project) {
     const people = [];
     roleCategories().forEach((role) => {
-        splitNames(project[role.key]).forEach((name) => people.push({ name, role: role.label, key: role.key }));
+        splitNames(getStoredRoleValue(project, role.key))
+            .forEach((name) => people.push({ name, role: role.label, key: role.key }));
     });
     if (project.laodao) people.push({ name: '姜轩', role: '出镜', key: 'laodao' });
     return people;
 }
 
 function typeColor(type) {
+    if (state.settings.typeColors?.[type]) return state.settings.typeColors[type];
     if (TYPE_COLORS[type]) return TYPE_COLORS[type];
     const value = String(type || '其他');
     let hash = 0;

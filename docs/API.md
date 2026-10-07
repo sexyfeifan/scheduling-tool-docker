@@ -1,7 +1,7 @@
 # 罐头场通告排期系统 — API 文档
 
-> 版本：v3.71 | Base URL: `/api`
-> 更新日期：2026-09-20
+> 源码版本：v3.72（未发布镜像）| Base URL: `/api`
+> 更新日期：2026-10-07
 
 ---
 
@@ -47,7 +47,7 @@
 ```json
 {
   "status": "ok",
-  "version": "3.71",
+  "version": "3.72",
   "uptimeSeconds": 3600,
   "startedAt": "2026-08-29T10:00:00.000Z"
 }
@@ -62,7 +62,7 @@
 ```json
 {
   "status": "ready",
-  "version": "3.71",
+  "version": "3.72",
   "checks": {
     "database": "ok",
     "dataStorage": "ok",
@@ -82,7 +82,7 @@
 **响应：**
 ```json
 {
-  "version": "3.71",
+  "version": "3.72",
   "createDate": "2026-01-01",
   "buildDate": "2026-06-20"
 }
@@ -152,6 +152,10 @@
 
 保存排期。需要编辑密码。
 
+页面提交时附带 `expectedProjects`（此前读取的完整项目数组）。如当天数据已变化，
+返回 `409 SCHEDULE_CONFLICT` 且不写入。空 `projects` 会清空该日期。
+旧调用方可不传快照以保持兼容，但这类写入不具备并发覆盖保护。
+
 **请求体：**
 ```json
 {
@@ -179,6 +183,25 @@
 | 400 | 日期格式无效或 projects 不是数组 |
 | 401 | 编辑密码错误 |
 | 403 | API 只读模式已启用；响应包含 `code: API_READ_ONLY` 与关闭位置提示 |
+| 409 | 快照与当前排期不一致，未覆盖任何数据 |
+
+### PATCH /api/schedules/projects/:id
+
+编辑一个项目或改变项目日期。需要编辑密码。请求体包含 `sourceDate`、目标 `date`、
+更新后的 `project` 和打开编辑表单时的完整 `expectedProject`。
+服务器校验稳定 ID 和旧项目快照后，一次性保存源日期与目标日期，失败全部回滚。
+项目已被修改、移动或删除时返回 `409 SCHEDULE_CONFLICT`，项目 ID 不改变。
+
+响应包含 `project`、保存后的完整 `schedules` 映射，以及操作前的 `beforeSchedules` 映射。
+
+### POST /api/schedules/dates
+
+供多日撤销及同名项目组同步使用。需要编辑密码。
+
+请求体为 `{ "changes": [...] }`，每项含 `date`、目标 `projects`、旧 `expectedProjects`。
+日期不得重复，单次最多 366 个日期、每日期最多 500 个项目。
+先验证全部日期的旧快照，再在单个事务中写入；任意日期冲突返回 `409 SCHEDULE_CONFLICT`，
+全部不写入。成功返回 `schedules` 完整映射。
 
 ### POST /api/schedules/projects
 
@@ -211,6 +234,8 @@
 
 维护模式开启时返回 `403 API_READ_ONLY`。
 
+响应额外包含 `beforeProjects`（追加前的当天项目数组），供准确撤销使用。
+
 ### POST /api/schedules/batch
 
 按稳定项目 ID 在单个数据库事务中批量删除、移动或更新状态。页面拖拽移动使用此接口，避免跨日期分别保存造成部分成功。
@@ -235,9 +260,14 @@
 { "success": true, "affected": 1, "message": "已移动 1 个项目" }
 ```
 
+v3.72 响应额外包含操作前 `beforeSchedules` 和操作后 `schedules` 完整映射。
+移动后目标日期超过 500 个项目时返回 `409`，不会截断或移动任何项目。
+
 ### DELETE /api/schedules/:date
 
 删除指定日期的排期。需要编辑密码。
+
+可在请求体传入 `expectedProjects` 快照；当前数据不匹配时返回 `409 SCHEDULE_CONFLICT`，不会删除。
 
 **路径参数：**
 

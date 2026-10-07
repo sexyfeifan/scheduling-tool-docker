@@ -45,6 +45,130 @@ afterEach(async () => {
 // 这些集成测试会创建并销毁独立 SQLite 目录；显式串行可避免并行钩子
 // 清理到仍在请求中的上下文，从而造成随机 404/未持久化等假失败。
 describe.sequential('Scheduling Tool API', () => {
+  it('rejects moves into a full date without silently truncating projects', async () => {
+    const ctx = await createTempApp();
+    cleanupTargets.push(ctx);
+    const first = await request(ctx.app).post('/api/schedules/projects')
+      .send({ date: '2026-10-07', project: { name: '不可截断' } }).expect(200);
+    await request(ctx.app).post('/api/schedules').send({ date: '2026-10-08', projects: Array.from({ length: 500 }, (_, i) => ({ name: `已有项目${i}` })) }).expect(200);
+    const before = (await request(ctx.app).get('/api/schedules')).body;
+    await request(ctx.app).post('/api/schedules/batch').send({ action: 'move', projectIds: [first.body.project.id], params: { targetDate: '2026-10-08' } }).expect(409);
+    expect((await request(ctx.app).get('/api/schedules')).body).toEqual(before);
+  });
+
+  it('keeps custom personnel arrays from older data and saves explicit clearing', async () => {
+    const ctx = await createTempApp();
+    cleanupTargets.push(ctx);
+    const first = await request(ctx.app).post('/api/schedules/projects')
+      .send({ date: '2026-10-07', project: { name: '旧自定义人员', customFields: { makeup: ['化妆甲', '化妆乙'], other: '保留' } } }).expect(200);
+    expect(first.body.project.customFields.makeup).toBe('化妆甲、化妆乙');
+    const changed = await request(ctx.app).patch(`/api/schedules/projects/${first.body.project.id}`).send({
+      sourceDate: '2026-10-07', date: '2026-10-07', expectedProject: first.body.project,
+      project: { ...first.body.project, customFields: { ...first.body.project.customFields, makeup: '' } }
+    }).expect(200);
+    expect(changed.body.project.customFields).toEqual({ makeup: '', other: '保留' });
+  });
+
+  it('rejects stale day saves and deletes without overwriting another user’s new project', async () => {
+    const ctx = await createTempApp();
+    cleanupTargets.push(ctx);
+    const first = await request(ctx.app).post('/api/schedules/projects')
+      .send({ date: '2026-10-07', project: { name: '项目A' } }).expect(200);
+    await request(ctx.app).post('/api/schedules/projects')
+      .send({ date: '2026-10-07', project: { name: '项目B' } }).expect(200);
+    const before = (await request(ctx.app).get('/api/schedules')).body;
+    const rejected = await request(ctx.app).post('/api/schedules').send({
+      date: '2026-10-07', projects: first.body.projects, expectedProjects: first.body.projects
+    }).expect(409);
+    expect(rejected.body.code).toBe('SCHEDULE_CONFLICT');
+    await request(ctx.app).delete('/api/schedules/2026-10-07')
+      .send({ expectedProjects: first.body.projects }).expect(409);
+    expect((await request(ctx.app).get('/api/schedules')).body).toEqual(before);
+  });
+
+  it('edits and moves a single project atomically with a stable ID and rejects a stale form', async () => {
+    const ctx = await createTempApp();
+    cleanupTargets.push(ctx);
+    const first = await request(ctx.app).post('/api/schedules/projects')
+      .send({ date: '2026-10-07', project: { name: '项目A', customFields: { notes: '保留' }, customNode: { completed: true } } }).expect(200);
+    const original = first.body.project;
+    await request(ctx.app).post('/api/schedules/projects')
+      .send({ date: '2026-10-07', project: { name: '项目B' } }).expect(200);
+    await request(ctx.app).post('/api/schedules/projects')
+      .send({ date: '2026-10-08', project: { name: '项目C' } }).expect(200);
+    const moved = await request(ctx.app).patch(`/api/schedules/projects/${original.id}`).send({
+      sourceDate: '2026-10-07', date: '2026-10-08', expectedProject: original,
+      project: { ...original, name: '项目A修改' }
+    }).expect(200);
+    expect(moved.body.project).toMatchObject({ id: original.id, customFields: original.customFields, legacyFields: original.legacyFields });
+    expect(moved.body.schedules['2026-10-07'].map(p => p.name)).toEqual(['项目B']);
+    expect(moved.body.schedules['2026-10-08'].map(p => p.name)).toEqual(['项目C', '项目A修改']);
+    expect(moved.body.beforeSchedules['2026-10-07']).toHaveLength(2);
+    await request(ctx.app).patch(`/api/schedules/projects/${original.id}`).send({
+      sourceDate: '2026-10-07', date: '2026-10-09', expectedProject: original, project: original
+    }).expect(409);
+    expect((await request(ctx.app).get('/api/schedules')).body).toEqual(moved.body.schedules);
+  });
+
+  it('rolls back both dates if SQLite fails during a cross-date edit', async () => {
+    const ctx = await createTempApp();
+    cleanupTargets.push(ctx);
+    const first = await request(ctx.app).post('/api/schedules/projects')
+      .send({ date: '2026-10-07', project: { name: '不可丢失' } }).expect(200);
+    const original = first.body.project;
+    ctx.store.db.exec("CREATE TRIGGER reject_target BEFORE INSERT ON schedules WHEN NEW.date = '2026-10-08' BEGIN SELECT RAISE(ABORT, 'test failure'); END;");
+    await request(ctx.app).patch(`/api/schedules/projects/${original.id}`).send({
+      sourceDate: '2026-10-07', date: '2026-10-08', expectedProject: original,
+      project: { ...original, name: '修改失败' }
+    }).expect(500);
+    expect((await request(ctx.app).get('/api/schedules')).body).toEqual({ '2026-10-07': [original] });
+  });
+
+  it('rejects an entire multi-date undo when one date changed and preserves IDs on success', async () => {
+    const ctx = await createTempApp();
+    cleanupTargets.push(ctx);
+    const first = await request(ctx.app).post('/api/schedules/projects')
+      .send({ date: '2026-10-07', project: { name: '待撤销' } }).expect(200);
+    const changes = [
+      { date: '2026-10-07', projects: [], expectedProjects: first.body.projects },
+      { date: '2026-10-08', projects: first.body.projects, expectedProjects: [] }
+    ];
+    await request(ctx.app).post('/api/schedules/projects')
+      .send({ date: '2026-10-08', project: { name: '别人新增' } }).expect(200);
+    const current = (await request(ctx.app).get('/api/schedules')).body;
+    await request(ctx.app).post('/api/schedules/dates').send({ changes }).expect(409);
+    expect((await request(ctx.app).get('/api/schedules')).body).toEqual(current);
+    changes[1].expectedProjects = current['2026-10-08'];
+    changes[1].projects = [...current['2026-10-08'], ...first.body.projects];
+    const saved = await request(ctx.app).post('/api/schedules/dates').send({ changes }).expect(200);
+    expect(saved.body.schedules['2026-10-07']).toBeUndefined();
+    expect(saved.body.schedules['2026-10-08'][1].id).toBe(first.body.project.id);
+  });
+
+  it('persists appearance settings through partial updates, share data and full backup recovery', async () => {
+    const ctx = await createTempApp();
+    cleanupTargets.push(ctx);
+    const appearance = { platforms: ['微博', '自定义渠道'], projectTypes: ['视频', '新类型'], typeColors: { '视频': '#123456', '新类型': '#abcdef' } };
+    await request(ctx.app).post('/api/settings').send(appearance).expect(200);
+    await request(ctx.app).post('/api/settings').send({ commonDirectors: ['张三'] }).expect(200);
+    expect((await request(ctx.app).get('/api/settings')).body).toMatchObject(appearance);
+    await request(ctx.app).post('/api/settings/access').set('x-admin-password', 'admin-test')
+      .send({ shareEnabled: true, sharePath: 'canbox' }).expect(200);
+    const share = await request(ctx.app).get('/api/share/bootstrap?path=canbox').expect(200);
+    expect(share.body.settings.typeColors).toMatchObject(appearance.typeColors);
+    const backup = await request(ctx.app).get('/api/backups/export').set('x-admin-password', 'admin-test').expect(200);
+    expect(backup.body.data.settings).toMatchObject(appearance);
+    await request(ctx.app).post('/api/settings').send({ platforms: ['其他'] }).expect(200);
+    await request(ctx.app).post('/api/backups/import').set('x-admin-password', 'admin-test')
+      .send({ backup: backup.body }).expect(200);
+    expect((await request(ctx.app).get('/api/settings')).body).toMatchObject(appearance);
+    const oldBackup = { settings: { commonDirectors: ['旧人员'] }, schedules: { '2026-01-01': [{ name: '旧项目', platforms: ['历史渠道'] }] } };
+    await request(ctx.app).post('/api/backups/import').set('x-admin-password', 'admin-test')
+      .send({ backup: oldBackup }).expect(200);
+    expect((await request(ctx.app).get('/api/settings')).body.platforms).toContain('微博');
+    expect((await request(ctx.app).get('/api/schedules')).body['2026-01-01'][0].platforms).toEqual(['历史渠道']);
+  });
+
   it('returns health information', async () => {
     const ctx = await createTempApp();
     cleanupTargets.push(ctx);

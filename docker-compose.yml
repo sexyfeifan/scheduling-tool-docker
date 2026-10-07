@@ -1,6 +1,7 @@
 services:
   scheduling-tool:
-    image: sexyfeifan/scheduling-tool:3.71
+    # v3.72 未发布到 Docker Hub；使用前需先按 README 本地构建同名镜像。
+    image: sexyfeifan/scheduling-tool:3.72
     container_name: scheduling-tool
     user: "0:0"
     ports:

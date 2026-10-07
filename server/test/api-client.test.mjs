@@ -11,6 +11,20 @@ afterEach(() => {
 });
 
 describe('browser API client', () => {
+  it('keeps immutable fetched snapshots on day writes and carries structured conflicts', async () => {
+    const original = [{ id: 'project_1', name: '原项目' }];
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ '2026-10-07': original }), { headers: { 'content-type': 'application/json' } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 'SCHEDULE_CONFLICT', message: '数据已变化' }), { status: 409, headers: { 'content-type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const client = createApiClient({ baseUrl: '/api' });
+    const schedules = await client.getSchedules();
+    schedules['2026-10-07'][0].name = '修改后';
+    await expect(client.saveSchedule({ date: '2026-10-07', projects: schedules['2026-10-07'] }))
+      .rejects.toMatchObject({ status: 409, code: 'SCHEDULE_CONFLICT' });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({ expectedProjects: original });
+  });
+
   it('surfaces structured API read-only errors instead of a generic request failure', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
       error: 'API 只读模式已启用，不允许写入操作',

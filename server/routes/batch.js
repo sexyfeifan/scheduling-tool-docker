@@ -29,6 +29,8 @@ function createBatchRouter({ requireEditAccess, sendUpdateToClients, store }) {
         return res.status(400).json({ message: 'projectIds 数量或格式无效' });
       }
       const allSchedules = store.readSchedules() || [];
+      const beforeSchedules = {};
+      allSchedules.forEach(item => { beforeSchedules[item.date] = JSON.parse(JSON.stringify(item.projects)); });
       let affected = 0;
 
       switch (action) {
@@ -56,6 +58,9 @@ function createBatchRouter({ requireEditAccess, sendUpdateToClients, store }) {
           if (!targetItem) {
             targetItem = { id: generateId('sch'), date: targetDate, projects: [] };
             allSchedules.push(targetItem);
+          }
+          if (targetItem.projects.length + movedProjects.length > 500) {
+            return res.status(409).json({ message: '目标日期项目数量已达到上限（500），本次没有移动' });
           }
           targetItem.projects.push(...movedProjects);
           affected = movedProjects.length;
@@ -88,7 +93,9 @@ function createBatchRouter({ requireEditAccess, sendUpdateToClients, store }) {
       store.writeSchedules(allSchedules.filter(item => item.projects.length > 0));
 
       sendUpdateToClients({ type: 'batch', action, affected });
-      res.json({ success: true, affected, message: `已${action === 'delete' ? '删除' : action === 'move' ? '移动' : '更新'} ${affected} 个项目` });
+      const schedules = {};
+      store.readSchedules().forEach(item => { schedules[item.date] = item.projects; });
+      res.json({ success: true, affected, schedules, beforeSchedules, message: `已${action === 'delete' ? '删除' : action === 'move' ? '移动' : '更新'} ${affected} 个项目` });
     } catch (err) {
       logger.error(err, '批量操作失败');
       res.status(500).json({ message: '批量操作失败' });

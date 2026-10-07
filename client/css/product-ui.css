@@ -1,8 +1,16 @@
 /* ========================================
- * product-ui.css — v3.71 产品化界面层
+ * product-ui.css — v3.72 产品化界面层
  * 保留既有配色，只统一信息层级、间距与响应式行为。
  * 作为最终样式层加载，逐步收敛早期版本的重复规则。
  * ======================================== */
+
+#project-platform-options .tag-btn,
+#project-orientation-options .tag-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+}
 
 :root {
     --space-1: 8px;

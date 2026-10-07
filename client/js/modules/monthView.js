@@ -4,12 +4,13 @@
  * 配色沿用周视图卡片颜色
  */
 
-import { escapeHtml, escapeAttr, formatDate, getMonday } from './utils.js';
+import { escapeHtml, escapeAttr, formatDate, getMonday, shiftCalendarMonth } from './utils.js';
 
 export function createMonthViewModule({ api, onJumpToWeek }) {
   let currentDate = new Date();
   let cachedData = {};
   let displayMode = 'project';
+  let renderRevision = 0;
 
   const ROLE_LABELS = {
     director: '导演', photographer: '摄影', production: '制片',
@@ -37,11 +38,12 @@ export function createMonthViewModule({ api, onJumpToWeek }) {
   function init() {
     const prevBtn = document.getElementById('month-prev');
     const nextBtn = document.getElementById('month-next');
-    if (prevBtn) prevBtn.addEventListener('click', () => { currentDate.setMonth(currentDate.getMonth() - 1); render(); });
-    if (nextBtn) nextBtn.addEventListener('click', () => { currentDate.setMonth(currentDate.getMonth() + 1); render(); });
+    if (prevBtn) prevBtn.addEventListener('click', () => { currentDate = shiftCalendarMonth(currentDate, -1); render(); });
+    if (nextBtn) nextBtn.addEventListener('click', () => { currentDate = shiftCalendarMonth(currentDate, 1); render(); });
   }
 
   async function render() {
+    const revision = ++renderRevision;
     const container = document.getElementById('month-view-grid');
     if (!container) return;
 
@@ -57,6 +59,7 @@ export function createMonthViewModule({ api, onJumpToWeek }) {
 
     try {
       const response = await api.fetchSchedules(startDate, endDate);
+      if (revision !== renderRevision) return;
       cachedData = {};
       if (response && typeof response === 'object') {
         if (Array.isArray(response)) {
@@ -68,7 +71,10 @@ export function createMonthViewModule({ api, onJumpToWeek }) {
         }
       }
     } catch (e) {
+      if (revision !== renderRevision) return;
       console.error('[monthview] 获取数据失败:', e);
+      container.innerHTML = '<p class="view-error">排期加载失败，请重新切换视图后重试</p>';
+      return;
     }
 
     const firstDayOfWeek = firstDay.getDay();

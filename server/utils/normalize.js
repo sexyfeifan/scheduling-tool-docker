@@ -14,6 +14,9 @@ const DEFAULT_ROLE_CATEGORIES = [
 ];
 
 const DEFAULT_SETTINGS = {
+  projectTypes: ['平面', '视频', '直播', '试做', '特殊'],
+  typeColors: { '平面': '#10B981', '视频': '#EC4899', '直播': '#3B82F6', '试做': '#8B5CF6', '特殊': '#FF8C00' },
+  platforms: ['微博', 'B站', '抖音', '小红书', '视频号'],
   roleCategories: DEFAULT_ROLE_CATEGORIES,
   commonLocations: [],
   commonDirectors: [],
@@ -115,7 +118,7 @@ function normalizeProject(project, options = {}) {
   if (project && project.customFields && typeof project.customFields === 'object') {
     const customFields = {};
     for (const [key, value] of Object.entries(project.customFields)) {
-      customFields[normalizeText(key, 40)] = normalizeText(value, 120);
+      customFields[normalizeText(key, 40)] = Array.isArray(value) ? normalizePersonnelValue(value) : normalizeText(value, 120);
     }
     base.customFields = customFields;
   }
@@ -262,6 +265,17 @@ function normalizeSettingsPayload(rawSettings) {
 
   const roleCategories = normalizeRoleCategories(base.roleCategories);
 
+  const typeColors = { ...DEFAULT_SETTINGS.typeColors };
+  if (base.typeColors && typeof base.typeColors === 'object') {
+    for (const [key, value] of Object.entries(base.typeColors)) {
+      const name = normalizeText(key, 40);
+      if (name && !['__proto__', 'constructor', 'prototype'].includes(name)
+        && typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value)) typeColors[name] = value;
+    }
+  }
+  const projectTypes = normalizeTextArray(base.projectTypes, 200, 40);
+  const platforms = normalizeTextArray(base.platforms, 200, 100);
+
   const customRoleOptions = {};
   if (base.customRoleOptions && typeof base.customRoleOptions === 'object') {
     for (const [key, values] of Object.entries(base.customRoleOptions)) {
@@ -270,6 +284,9 @@ function normalizeSettingsPayload(rawSettings) {
   }
 
   return {
+    projectTypes: projectTypes.length ? projectTypes : [...DEFAULT_SETTINGS.projectTypes],
+    typeColors,
+    platforms: platforms.length ? platforms : [...DEFAULT_SETTINGS.platforms],
     roleCategories,
     commonLocations: normalizeTextArray(base.commonLocations),
     commonDirectors: normalizeTextArray(base.commonDirectors),
@@ -341,6 +358,9 @@ function normalizeVersionData(rawVersion) {
 
 function sanitizeSettingsForClient(settings) {
   return {
+    projectTypes: settings.projectTypes || DEFAULT_SETTINGS.projectTypes,
+    typeColors: settings.typeColors || DEFAULT_SETTINGS.typeColors,
+    platforms: settings.platforms || DEFAULT_SETTINGS.platforms,
     roleCategories: settings.roleCategories || DEFAULT_ROLE_CATEGORIES,
     commonLocations: settings.commonLocations || [],
     commonDirectors: settings.commonDirectors || [],

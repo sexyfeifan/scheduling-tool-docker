@@ -4,7 +4,8 @@
  * 显示设置中所有人员（含无排期的），按 roleCategories 顺序排列
  */
 
-import { escapeHtml, escapeAttr, formatDate } from './utils.js';
+import { escapeHtml, escapeAttr, formatDate, shiftCalendarMonth } from './utils.js';
+import { getStoredRoleValue, parseStoredOptionValues } from './formValues.js';
 
 const ROLE_COLORS = {
   director: '#3B82F6',
@@ -20,17 +21,19 @@ const ROLE_COLORS = {
 export function createPersonnelViewModule({ api, onJumpToWeek }) {
   let currentDate = new Date();
   let cachedData = {};
+  let renderRevision = 0;
 
   function init() {
     const prevBtn = document.getElementById('personnel-prev');
     const nextBtn = document.getElementById('personnel-next');
-    if (prevBtn) prevBtn.addEventListener('click', () => { currentDate.setMonth(currentDate.getMonth() - 1); render(); });
-    if (nextBtn) nextBtn.addEventListener('click', () => { currentDate.setMonth(currentDate.getMonth() + 1); render(); });
+    if (prevBtn) prevBtn.addEventListener('click', () => { currentDate = shiftCalendarMonth(currentDate, -1); render(); });
+    if (nextBtn) nextBtn.addEventListener('click', () => { currentDate = shiftCalendarMonth(currentDate, 1); render(); });
     const toggleScheduled = document.getElementById('personnel-scheduled-only');
     if (toggleScheduled) toggleScheduled.addEventListener('change', () => render());
   }
 
   async function render() {
+    const revision = ++renderRevision;
     const container = document.getElementById('personnel-view-table');
     if (!container) return;
 
@@ -55,9 +58,11 @@ export function createPersonnelViewModule({ api, onJumpToWeek }) {
     } catch (e) {
       console.error('[personnel] 获取设置失败:', e);
     }
+    if (revision !== renderRevision) return;
 
     try {
       const response = await api.fetchSchedules(dates[0], endDate);
+      if (revision !== renderRevision) return;
       cachedData = {};
       if (response && typeof response === 'object') {
         if (Array.isArray(response)) {
@@ -69,7 +74,10 @@ export function createPersonnelViewModule({ api, onJumpToWeek }) {
         }
       }
     } catch (e) {
+      if (revision !== renderRevision) return;
       console.error('[personnel] 获取数据失败:', e);
+      container.innerHTML = '<p class="view-error">排期加载失败，请重新切换视图后重试</p>';
+      return;
     }
 
     const roleCategories = (settings && settings.roleCategories) || [];
@@ -77,6 +85,7 @@ export function createPersonnelViewModule({ api, onJumpToWeek }) {
 
     const persons = [];
     const seen = new Set();
+    const roleValue = getStoredRoleValue;
 
     roleCategories.forEach(cat => {
       if (cat.key === 'location') return;
@@ -84,30 +93,19 @@ export function createPersonnelViewModule({ api, onJumpToWeek }) {
       let names = customRoleOptions[cat.key] || settings?.[optionsKey] || [];
       if (!Array.isArray(names)) names = [];
 
-      if (names.length === 0) {
-        const discoveredNames = new Set();
-        dates.forEach(date => {
-          (cachedData[date] || []).forEach(proj => {
-            const val = proj[cat.key];
-            if (val && !seen.has(`${val}|${cat.key}`)) discoveredNames.add(val);
-          });
+      const allNames = new Set(parseStoredOptionValues(names, names));
+      dates.forEach(date => {
+        (cachedData[date] || []).forEach(project => {
+          parseStoredOptionValues(roleValue(project, cat.key), names).forEach(name => allNames.add(name));
         });
-        discoveredNames.forEach(name => {
-          const k = `${name}|${cat.key}`;
-          if (!seen.has(k)) {
-            seen.add(k);
-            persons.push({ name, roleKey: cat.key, roleLabel: cat.label, color: ROLE_COLORS[cat.key] || '#999' });
-          }
-        });
-      } else {
-        names.forEach(name => {
-          const k = `${name}|${cat.key}`;
-          if (!seen.has(k)) {
-            seen.add(k);
-            persons.push({ name, roleKey: cat.key, roleLabel: cat.label, color: ROLE_COLORS[cat.key] || '#999' });
-          }
-        });
-      }
+      });
+      allNames.forEach(name => {
+        const k = `${name}|${cat.key}`;
+        if (!seen.has(k)) {
+          seen.add(k);
+          persons.push({ name, roleKey: cat.key, roleLabel: cat.label, color: ROLE_COLORS[cat.key] || '#999', options: names });
+        }
+      });
     });
 
     // 添加老刀出镜虚拟角色（姜轩 · 出镜），插入到姜轩导演正下方
@@ -128,7 +126,7 @@ export function createPersonnelViewModule({ api, onJumpToWeek }) {
         return dates.some(date => {
           return (cachedData[date] || []).some(proj => {
             if (person.isLaodao) return proj.laodao === true;
-            return proj[person.roleKey] === person.name;
+            return parseStoredOptionValues(roleValue(proj, person.roleKey), person.options).includes(person.name);
           });
         });
       });
@@ -171,7 +169,7 @@ export function createPersonnelViewModule({ api, onJumpToWeek }) {
       let scheduleCount = 0;
       dates.forEach(date => {
         (cachedData[date] || []).forEach(proj => {
-          if (person.isLaodao ? proj.laodao === true : proj[person.roleKey] === person.name) scheduleCount++;
+          if (person.isLaodao ? proj.laodao === true : parseStoredOptionValues(roleValue(proj, person.roleKey), person.options).includes(person.name)) scheduleCount++;
         });
       });
 
@@ -183,7 +181,7 @@ export function createPersonnelViewModule({ api, onJumpToWeek }) {
       html += '</div>';
 
       dates.forEach(date => {
-        const projects = (cachedData[date] || []).filter(p => person.isLaodao ? p.laodao === true : p[person.roleKey] === person.name);
+        const projects = (cachedData[date] || []).filter(p => person.isLaodao ? p.laodao === true : parseStoredOptionValues(roleValue(p, person.roleKey), person.options).includes(person.name));
         const isToday = date === formatDate(new Date());
         const d = new Date(date);
         const isWeekend = d.getDay() === 0 || d.getDay() === 6;

@@ -1,6 +1,6 @@
 # 罐头场通告排期 — Docker 版本
 
-> 当前版本：**v3.71** | Docker Hub: `sexyfeifan/scheduling-tool:3.71`
+> 当前源码：**v3.72**（未发布镜像）| 上一次镜像发布记录：`sexyfeifan/scheduling-tool:3.71`
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/sexyfeifan/scheduling-tool)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
 [![Docker Image Size](https://img.shields.io/docker/image-size/sexyfeifan/scheduling-tool/latest)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
@@ -137,7 +137,7 @@ cat > .env << 'EOF'
 BACKUP_PASSWORD=replace-with-a-strong-admin-password
 EOF
 
-# 启动
+# 启动已发布的 v3.71 镜像
 docker compose up -d
 
 # 访问 http://localhost:3000
@@ -152,14 +152,21 @@ cd Scheduling-Tool-Docker
 # 必填：复制配置并设置至少 12 位管理员密码
 cp .env.example .env
 
-# 启动
-docker compose up -d
+# 本地构建当前源码（不上传镜像），再启动
+docker build --build-arg APP_VERSION=3.72 -t sexyfeifan/scheduling-tool:3.72 .
+docker compose up -d --pull never
 ```
 
 v3.62 起为兼容旧版本由 root 创建的 `data/` 与 `backups/` 目录，镜像和 Compose
 均明确使用 `root (0:0)` 运行。请只挂载应用所需的数据目录，不要额外挂载宿主机敏感路径。
 
+本地不使用 Docker 时，请使用 Node.js 22（与镜像一致），在 `server/` 执行 `npm ci` 后启动。
+切换 Node.js 主版本后需重新安装依赖，避免 SQLite 原生模块版本不匹配。
+
 ### 更新到最新版本
+
+v3.72 尚未上传 Docker Hub；请勿仅修改线上镜像标签为 `3.72` 后拉取。
+以下操作仅适用于已经发布的镜像；升级前请另存完整数据备份。
 
 ```bash
 docker compose pull && docker compose up -d
@@ -175,7 +182,7 @@ docker buildx create --name multiarch-builder --use
 docker buildx build \
   --platform linux/amd64,linux/arm64 \
   --build-arg BUILD_DATE=$(date +%Y-%m-%d) \
-  -t sexyfeifan/scheduling-tool:3.71 \
+  -t sexyfeifan/scheduling-tool:3.72 \
   -t sexyfeifan/scheduling-tool:latest \
   --push .
 ```

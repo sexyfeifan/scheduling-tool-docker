@@ -15,6 +15,10 @@ export function formatDate(date) {
     return `${y}-${m}-${d}`;
 }
 
+export function shiftCalendarMonth(date, offset) {
+    return new Date(date.getFullYear(), date.getMonth() + offset, 1);
+}
+
 export function debounce(fn, ms) {
     let timer;
     return function (...args) {
