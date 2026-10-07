@@ -36,8 +36,11 @@ function shutdown(signal) {
     process.exit(0);
   };
 
-  if (httpServer) httpServer.close(finish);
-  else finish();
+  if (httpServer) {
+    httpServer.close(finish);
+    // SSE 是长连接：先结束实时流，才能等到 HTTP 排空，再安全关闭 SQLite。
+    runtime.closeEventStreams();
+  } else finish();
 }
 
 process.once('SIGTERM', () => shutdown('SIGTERM'));
@@ -48,7 +51,7 @@ store.ensureBootstrapFiles()
     logger.info(`DATA_DIR=${store.dataDir}`);
     logger.info(`BACKUP_DIR=${store.backupDir}`);
     httpServer = app.listen(PORT, () => {
-      logger.info(`服务器运行在端口 ${PORT}`);
+      logger.info(`服务器运行在端口 ${httpServer.address().port}`);
       try {
         addHistoryRecord(store, null, 'system', '启动', `服务启动成功 v${APP_VERSION} · port ${PORT}`);
       } catch (_) {}

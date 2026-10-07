@@ -277,9 +277,7 @@ function createApp(options = {}) {
     }
   });
 
-  function stop() {
-    if (typeof autoCronJob.destroy === 'function') autoCronJob.destroy();
-    else autoCronJob.stop();
+  function closeEventStreams() {
     connectedClients.forEach((c) => {
       try { c.end(); } catch (_) {}
     });
@@ -288,13 +286,19 @@ function createApp(options = {}) {
       closeShareClient(client);
     });
     shareClients = [];
+  }
+
+  function stop() {
+    if (typeof autoCronJob.destroy === 'function') autoCronJob.destroy();
+    else autoCronJob.stop();
+    closeEventStreams();
     if (store.db) {
       try { store.db.pragma('wal_checkpoint(TRUNCATE)'); } catch (_) {}
       try { store.db.close(); } catch (_) {}
     }
   }
 
-  return { app, backupService, store, stop };
+  return { app, backupService, store, closeEventStreams, stop };
 }
 
 module.exports = { createApp };
