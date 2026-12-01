@@ -1,6 +1,6 @@
 {
   "name": "server",
-  "version": "3.73.0",
+  "version": "3.74.0",
   "description": "罐头场通告排期Web版后端服务",
   "main": "server.js",
   "scripts": {
@@ -23,7 +23,7 @@
   "license": "MIT",
   "type": "commonjs",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

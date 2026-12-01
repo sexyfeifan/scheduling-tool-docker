@@ -5,7 +5,7 @@
 
 const express = require('express');
 const logger = require('../logger');
-const { splitPersonnelNames } = require('../utils/normalize');
+const { getProjectPeople } = require('../../shared/personnel.mjs');
 
 function createConflictRouter({ store }) {
   const router = express.Router();
@@ -24,24 +24,22 @@ function createConflictRouter({ store }) {
       const personSchedule = new Map(); // "name|role|date" -> [projects]
 
       const settings = store.readSettings();
-      const roleCategories = settings.roleCategories || [];
-      const roles = roleCategories.filter(c => c.key !== 'location').map(c => ({ key: c.key, label: c.label }));
 
       filtered.forEach(item => {
         (item.projects || []).forEach(proj => {
-          roles.forEach(r => {
-            splitPersonnelNames(proj[r.key]).forEach(name => {
-              const key = `${name}|${r.label}|${item.date}`;
+          if (proj.status === '取消') return;
+          getProjectPeople(proj, settings).forEach(({ name, roleLabel }) => {
+              const key = `${name}|${item.date}`;
               if (!personSchedule.has(key)) {
-                personSchedule.set(key, { name, role: r.label, date: item.date, projects: [] });
+                personSchedule.set(key, { name, role: roleLabel, date: item.date, projects: [] });
               }
+              if (personSchedule.get(key).projects.some(item => item.id === proj.id)) return;
               personSchedule.get(key).projects.push({
                 id: proj.id,
                 name: proj.name,
                 startTime: proj.startTime,
                 status: proj.status
               });
-            });
           });
         });
       });
@@ -64,6 +62,7 @@ function createConflictRouter({ store }) {
             projects: entry.projects.map(p => p.name),
             timeSlots,
             severity: entry.projects.length > 2 ? 'high' : 'medium'
+            ,kind: 'same-day', message: '同日多项目提醒；尚不能据此判定时间重叠'
           });
         }
       });

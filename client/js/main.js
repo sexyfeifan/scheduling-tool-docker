@@ -1350,7 +1350,7 @@ function renderSchedule() {
             column.dataset.dragBound = '1';
         }
         
-        const dayProjects = (scheduleData[dateStr] || []).filter((project) => matchesProjectFilters(project, filterState));
+        const dayProjects = (scheduleData[dateStr] || []).filter((project) => matchesProjectFilters(project, filterState, window.__currentSettings));
 
         // 如果有该项目日期的数据，则渲染项目卡片
         if (dayProjects.length > 0) {
@@ -2949,14 +2949,14 @@ async function showConflictModal() {
             return;
         }
 
-        let html = `<p style="margin-bottom:12px;color:#e05a5a;font-weight:700;">发现 ${conflicts.length} 个冲突：</p>`;
+        let html = `<p style="margin-bottom:12px;color:#e05a5a;font-weight:700;">发现 ${conflicts.length} 个同日多项目提醒（不等同于时间重叠）：</p>`;
         conflicts.forEach((c, ci) => {
             const severityColor = c.severity === 'high' ? '#e05a5a' : '#dba90e';
             html += `<div class="conflict-item-card" data-date="${c.date}" style="border:1.5px solid ${severityColor}40;border-radius:14px;padding:12px;margin-bottom:10px;background:${severityColor}08;cursor:pointer;transition:all 0.2s;">
                 <div style="display:flex;justify-content:space-between;align-items:flex-start;">
                     <div style="flex:1;" class="conflict-jump" data-date="${c.date}">
                         <div style="font-weight:700;color:${severityColor};">${escapeHtml(c.person)}（${escapeHtml(c.role)}）— ${c.date}</div>
-                        <div style="font-size:12px;color:#666;margin-top:4px;">同时参与 ${c.count} 个项目</div>
+                        <div style="font-size:12px;color:#666;margin-top:4px;">同日参与 ${c.count} 个项目</div>
                     </div>
                 </div>
                 <div style="margin-top:8px;display:flex;flex-direction:column;gap:4px;">`;

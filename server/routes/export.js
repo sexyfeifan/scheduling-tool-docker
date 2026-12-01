@@ -8,6 +8,7 @@ const express = require('express');
 const logger = require('../logger');
 const { APP_VERSION } = require('../config');
 const { sanitizeSettingsForClient } = require('../utils/normalize');
+const { getStoredRoleValue, getRoleDefinitions } = require('../../shared/personnel.mjs');
 
 function createExportRouter({ store }) {
   const router = express.Router();
@@ -50,8 +51,9 @@ function createExportRouter({ store }) {
 
       // 生成 CSV（Excel 兼容）
       const BOM = '\uFEFF'; // UTF-8 BOM for Excel
+      const extraRoles = getRoleDefinitions(store.readSettings()).filter(role => !['director', 'photographer', 'production'].includes(role.key));
       const headers = ['日期', '项目名称', '类型', '场地', '导演', '摄影师', '制片', '状态', '开始时间'];
-      const rows = [headers.join(',')];
+      const rows = [[...headers, ...extraRoles.map(role => role.label), '发布渠道', '拍摄方向'].map(csvEscape).join(',')];
 
       filtered.forEach(item => {
         (item.projects || []).forEach(proj => {
@@ -60,11 +62,13 @@ function createExportRouter({ store }) {
             csvEscape(proj.name),
             csvEscape(proj.type || ''),
             csvEscape(proj.location || ''),
-            csvEscape(proj.director || ''),
-            csvEscape(proj.photographer || ''),
-            csvEscape(proj.production || ''),
+            csvEscape(getStoredRoleValue(proj, 'director')),
+            csvEscape(getStoredRoleValue(proj, 'photographer')),
+            csvEscape(getStoredRoleValue(proj, 'production')),
             csvEscape(proj.status || ''),
-            csvEscape(proj.startTime || '')
+            csvEscape(proj.startTime || ''),
+            ...extraRoles.map(role => csvEscape(getStoredRoleValue(proj, role.key))),
+            csvEscape((proj.platforms || []).join('、')), csvEscape((proj.orientations || []).join('、'))
           ].join(','));
         });
       });
@@ -90,7 +94,8 @@ function formatDate(date) {
 }
 
 function csvEscape(str) {
-  const s = String(str || '');
+  const raw = String(str || '');
+  const s = /^[=+@\-\t\r]/.test(raw) ? `'${raw}` : raw;
   if (s.includes(',') || s.includes('"') || s.includes('\n')) {
     return `"${s.replace(/"/g, '""')}"`;
   }

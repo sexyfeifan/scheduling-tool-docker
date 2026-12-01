@@ -5,7 +5,7 @@
 
 const express = require('express');
 const logger = require('../logger');
-const { splitPersonnelNames } = require('../utils/normalize');
+const { getProjectPeople } = require('../../shared/personnel.mjs');
 
 function createStatisticsRouter({ store }) {
   const router = express.Router();
@@ -20,7 +20,7 @@ function createStatisticsRouter({ store }) {
       if (start) filtered = filtered.filter(s => s.date >= start);
       if (end) filtered = filtered.filter(s => s.date <= end);
 
-      const stats = computeStatistics(filtered, type || 'overview');
+      const stats = computeStatistics(filtered, type || 'overview', store.readSettings());
       res.json(stats);
     } catch (err) {
       logger.error(err, '统计失败');
@@ -31,7 +31,7 @@ function createStatisticsRouter({ store }) {
   return router;
 }
 
-function computeStatistics(schedules, type) {
+function computeStatistics(schedules, type, settings) {
   const stats = {
     period: { totalDays: 0, totalProjects: 0 },
     status: {},
@@ -62,9 +62,7 @@ function computeStatistics(schedules, type) {
       }
 
       // 人员统计
-      const roles = { director: '导演', photographer: '摄影师', production: '制片', rd: '研发', operational: '运营', audio: '录音', business: '商务' };
-      Object.entries(roles).forEach(([key, label]) => {
-        splitPersonnelNames(proj[key]).forEach(name => {
+      getProjectPeople(proj, settings).forEach(({ name, roleLabel: label }) => {
           const personKey = `${label}:${name}`;
           if (!allPersons[personKey]) {
             allPersons[personKey] = { name, role: label, count: 0, dates: [] };
@@ -73,7 +71,6 @@ function computeStatistics(schedules, type) {
           if (!allPersons[personKey].dates.includes(item.date)) {
             allPersons[personKey].dates.push(item.date);
           }
-        });
       });
 
       // 周趋势

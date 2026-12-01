@@ -45,6 +45,25 @@ afterEach(async () => {
 // 这些集成测试会创建并销毁独立 SQLite 目录；显式串行可避免并行钩子
 // 清理到仍在请求中的上下文，从而造成随机 404/未持久化等假失败。
 describe.sequential('Scheduling Tool API', () => {
+  it('uses custom and legacy personnel consistently in search, statistics, CSV and conflicts', async () => {
+    const ctx = await createTempApp(); cleanupTargets.push(ctx);
+    await request(ctx.app).post('/api/settings').send({ roleCategories: [{ key: 'makeup', label: '化妆', type: 'checkbox' }], customRoleOptions: { makeup: ['化妆甲'] } }).expect(200);
+    for (const name of ['项目甲', '=项目乙']) await request(ctx.app).post('/api/schedules/projects')
+      .send({ date: '2026-12-01', project: { name, customFields: { makeup: '化妆甲' } } }).expect(200);
+    const search = await request(ctx.app).get('/api/schedules/search').query({ person: '化妆甲', role: '化妆' }).expect(200);
+    expect(search.body.total).toBe(2);
+    const stats = await request(ctx.app).get('/api/statistics').expect(200);
+    expect(stats.body.personnelTop).toContainEqual(expect.objectContaining({ name: '化妆甲', count: 2 }));
+    const conflict = await request(ctx.app).get('/api/schedules/conflicts?start=2026-12-01&end=2026-12-01').expect(200);
+    expect(conflict.body.total).toBe(1);
+    expect(conflict.body.conflicts[0].kind).toBe('same-day');
+    const csv = await request(ctx.app).get('/api/export/excel').expect(200);
+    expect(csv.text).toContain('化妆'); expect(csv.text).toContain('化妆甲'); expect(csv.text).toContain("'=项目乙");
+    await request(ctx.app).post('/api/schedules/projects').send({ date: '2026-12-01', project: { name: '已取消', status: '取消', customFields: { makeup: '化妆甲' } } }).expect(200);
+    const after = await request(ctx.app).get('/api/schedules/conflicts?start=2026-12-01&end=2026-12-01').expect(200);
+    expect(after.body.conflicts[0].count).toBe(2);
+  });
+
   it('optionally protects the workspace without hiding public share or requiring passwords for every move', async () => {
     const ctx = await createTempApp({ workspacePassword: 'workspace-test-password' });
     cleanupTargets.push(ctx);

@@ -4,7 +4,7 @@ const { timingSafeEqual } = require('../utils/normalize');
 function createWorkspaceAccess({ password = '', username = 'admin', store }) {
   return (req, res, next) => {
     if (!password) return next();
-    const publicAssets = /^(?:\/css\/|\/assets\/|\/js\/modules\/|\/js\/vendor\/)/;
+    const publicAssets = /^(?:\/css\/|\/assets\/|\/js\/modules\/|\/js\/vendor\/|\/shared\/)/;
     const sharePath = store.readSettings().access?.sharePath || 'canbox';
     if (['/api/health', '/api/ready', '/readonly.html', '/js/readonly.js', '/favicon.ico'].includes(req.path)
       || req.path === `/${sharePath}` || req.path === `/${sharePath}/`

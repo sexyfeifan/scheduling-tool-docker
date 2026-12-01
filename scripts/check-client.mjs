@@ -192,7 +192,7 @@ if (!cacheBlock) {
   for (const match of cacheBlock[1].matchAll(/['"]([^'"]+)['"]/g)) {
     const asset = match[1];
     const clean = asset === '/' ? 'index.html' : asset.replace(/^\//, '');
-    if (!fs.existsSync(path.join(clientDir, clean))) {
+    if (!fs.existsSync(path.join(asset.startsWith('/shared/') ? root : clientDir, clean))) {
       failures.push(`service worker 缓存了不存在的资源: ${asset}`);
     }
   }

@@ -5,6 +5,7 @@
  */
 
 import { escapeHtml, escapeAttr, formatDate, getMonday, shiftCalendarMonth } from './utils.js';
+import { getProjectPeople } from '../../../shared/personnel.mjs';
 
 export function createMonthViewModule({ api, onJumpToWeek }) {
   let currentDate = new Date();
@@ -112,16 +113,12 @@ export function createMonthViewModule({ api, onJumpToWeek }) {
       if (projects.length > 0) {
         html += '<div class="month-gantt-bars">';
         if (displayMode === 'personnel') {
-          const personSet = new Set();
+          const personSet = new Map();
           projects.forEach(proj => {
-            ['director','photographer','production','rd','operational','audio','business'].forEach(k => {
-              if (proj[k]) proj[k].split(/、|，|,|\//).forEach(name => personSet.add(`${name}|${k}`));
-            });
+            getProjectPeople(proj, window.__currentSettings).forEach(person => personSet.set(JSON.stringify([person.name, person.roleKey]), person));
           });
-          [...personSet].slice(0, 6).forEach(key => {
-            const [name, role] = key.split('|');
+          [...personSet.values()].slice(0, 6).forEach(({ name, roleKey: role, roleLabel: label }) => {
             const c = ROLE_COLORS[role] || '#999';
-            const label = ROLE_LABELS[role] || role;
             html += `<div class="month-gantt-bar" style="background:${c};color:#fff;" title="${escapeAttr(name)} (${label})">`;
             html += `<span class="gantt-bar-name">${escapeHtml(name)}</span>`;
             html += `<span style="font-size:9px;opacity:0.8;">${label}</span>`;

@@ -3,7 +3,7 @@
  * v3.22: 静态资源改为网络优先，确保更新及时生效
  */
 
-const CACHE_NAME = 'scheduling-tool-v3.73';
+const CACHE_NAME = 'scheduling-tool-v3.74';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -46,6 +46,7 @@ const STATIC_ASSETS = [
   '/assets/card-icons/xiaohongshu.png',
   '/assets/card-icons/orientation-phone.png',
   '/manifest.json'
+  ,'/shared/personnel.mjs'
 ];
 
 // 安装：跳过等待，立即激活

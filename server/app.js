@@ -245,6 +245,7 @@ function createApp(options = {}) {
   app.use('/api/statistics', createStatisticsRouter({ store }));
   app.use('/api', createSystemRouter({ backupService, requireAdminPassword, store }));
 
+  app.use('/shared', express.static(path.resolve(CLIENT_DIR, '..', 'shared')));
   app.use(express.static(CLIENT_DIR));
   app.get('/', (req, res) => res.sendFile(path.join(CLIENT_DIR, 'index.html')));
 

@@ -5,7 +5,7 @@
 
 const express = require('express');
 const logger = require('../logger');
-const { splitPersonnelNames } = require('../utils/normalize');
+const { getProjectPeople } = require('../../shared/personnel.mjs');
 
 function createSearchRouter({ store }) {
   const router = express.Router();
@@ -21,17 +21,20 @@ function createSearchRouter({ store }) {
       if (dateTo) filtered = filtered.filter(s => s.date <= dateTo);
 
       const results = [];
+      const settings = store.readSettings();
 
       filtered.forEach(item => {
         (item.projects || []).forEach(proj => {
           let match = true;
+          const people = getProjectPeople(proj, settings);
 
           // 全文搜索
           if (q) {
             const query = q.toLowerCase();
             const searchFields = [
               proj.name, proj.location, proj.director, proj.photographer,
-              proj.production, proj.rd, proj.operational, proj.audio, proj.business, proj.type
+              proj.production, proj.rd, proj.operational, proj.audio, proj.business, proj.type,
+              ...people.map(item => item.name), ...(proj.platforms || [])
             ].filter(Boolean).join(' ').toLowerCase();
             if (!searchFields.includes(query)) match = false;
           }
@@ -44,19 +47,13 @@ function createSearchRouter({ store }) {
 
           // 角色 + 人员过滤
           if (role && person) {
-            const roleField = {
-              '导演': 'director', '摄影师': 'photographer', '制片': 'production',
-              '录音': 'audio', '研发': 'rd', '运营': 'operational', '商务': 'business'
-            }[role];
-            if (roleField && !splitPersonnelNames(proj[roleField])
-              .some(name => name.toLowerCase().includes(person.toLowerCase()))) {
+            if (!people.some(item => (item.roleKey === role || item.roleLabel === role)
+              && item.name.toLowerCase().includes(person.toLowerCase()))) {
               match = false;
             }
           } else if (person) {
             // 搜索所有角色
-            const allRoles = [proj.director, proj.photographer, proj.production, proj.rd, proj.operational, proj.audio, proj.business];
-            if (!allRoles.flatMap(splitPersonnelNames)
-              .some(name => name.toLowerCase().includes(person.toLowerCase()))) {
+            if (!people.some(item => item.name.toLowerCase().includes(person.toLowerCase()))) {
               match = false;
             }
           }

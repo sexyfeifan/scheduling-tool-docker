@@ -3,7 +3,7 @@ import fs from 'fs/promises';
 import { describe, expect, it } from 'vitest';
 
 const modulePath = new URL('../../client/js/modules/formValues.js', import.meta.url);
-const moduleSource = await fs.readFile(modulePath, 'utf8');
+const moduleSource = (await fs.readFile(modulePath, 'utf8')).replace('../../../shared/personnel.mjs', new URL('../../shared/personnel.mjs', import.meta.url).href);
 const {
   mergeOptionsWithStored,
   getStoredRoleValue,

@@ -50,6 +50,7 @@ COPY server/ ./
 
 # 保留与本地一致的目录结构，配置和备份格式均从仓库根版本源读取。
 COPY version.json ../version.json
+COPY shared/ ../shared/
 
 # 复制前端静态文件
 COPY --from=frontend /client/ ../client/

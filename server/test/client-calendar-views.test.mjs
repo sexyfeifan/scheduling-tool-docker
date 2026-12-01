@@ -5,7 +5,7 @@ const modules = new Map();
 async function browserModule(url) {
   if (modules.has(url.href)) return modules.get(url.href);
   let source = await fs.readFile(url, 'utf8');
-  for (const match of [...source.matchAll(/from\s+['"](\.\/[^'"]+)['"]/g)]) {
+  for (const match of [...source.matchAll(/from\s+['"](\.{1,2}\/[^'"]+)['"]/g)]) {
     source = source.replace(match[0], `from '${await browserModule(new URL(match[1], url))}'`);
   }
   const data = `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
