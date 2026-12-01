@@ -34,14 +34,14 @@ function createStatisticsRouter({ store }) {
 function computeStatistics(schedules, type, settings) {
   const stats = {
     period: { totalDays: 0, totalProjects: 0 },
-    status: {},
-    types: {},
-    locations: {},
-    personnel: {},
+    status: Object.create(null),
+    types: Object.create(null),
+    locations: Object.create(null),
+    personnel: Object.create(null),
     weeklyTrend: []
   };
 
-  const allPersons = {};
+  const allPersons = Object.create(null);
 
   schedules.forEach(item => {
     stats.period.totalDays++;

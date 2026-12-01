@@ -4,6 +4,7 @@ import { getStoredRoleValue } from './modules/formValues.js';
 import { getProjectPeople } from '../../shared/personnel.mjs';
 import { captureImagePages, showImagePages } from './modules/exportImage.js';
 import { getProjectWorkflow, workflowSummary } from '../../shared/workflow.mjs';
+import { timelineEntries, timelineHtml } from './modules/timelineView.js';
 
 const DEFAULT_ROLE_CATEGORIES = [
     { key: 'director', label: '导演' },
@@ -35,7 +36,8 @@ const state = {
     status: '',
     version: '',
     generatedAt: '',
-    loaded: false
+    loaded: false,
+    timelinePage: 0
 };
 
 const elements = {
@@ -123,8 +125,8 @@ function projectPeople(project) {
 }
 
 function typeColor(type) {
-    if (state.settings.typeColors?.[type]) return state.settings.typeColors[type];
-    if (TYPE_COLORS[type]) return TYPE_COLORS[type];
+    if (Object.hasOwn(state.settings.typeColors || {}, type)) return state.settings.typeColors[type];
+    if (Object.hasOwn(TYPE_COLORS, type)) return TYPE_COLORS[type];
     const value = String(type || '其他');
     let hash = 0;
     for (let index = 0; index < value.length; index += 1) hash = ((hash << 5) - hash) + value.charCodeAt(index);
@@ -143,10 +145,12 @@ function hexToRgba(hex, alpha) {
 function projectMatches(project) {
     if (state.status && project.status !== state.status) return false;
     if (!state.search) return true;
-    const roleValues = roleCategories().map((role) => project[role.key]);
+    const roleValues = projectPeople(project).map(person => person.name);
+    const workflow = getProjectWorkflow(project);
     const haystack = [
         project.name, project.location, project.type, project.status, project.startTime,
-        project.advertiserNo, ...roleValues
+        project.advertiserNo, ...roleValues, ...(project.platforms || []), workflow.owner,
+        ...(Array.isArray(workflow.nodes) ? workflow.nodes.flatMap(node => node && typeof node === 'object' ? [node.title, node.assignee] : []) : [])
     ].flat().filter(Boolean).join(' ').toLowerCase();
     return haystack.includes(state.search.toLowerCase());
 }
@@ -328,7 +332,8 @@ function renderHeader(entries, start, end) {
         day: ['日排期', '按时间查看当天项目详情'],
         week: ['周排期', '按日期查看本周全部项目'],
         month: ['月排期', '快速浏览整月项目分布'],
-        personnel: ['人员排期', '按人员查看整月工作安排']
+        personnel: ['人员排期', '按人员查看整月工作安排'],
+        timeline: ['全景制作时间轴', '按项目与制作节点查看拍摄、渠道、负责人及截止进度']
     };
     const [title, description] = labels[state.activeView];
     elements.viewTitle.textContent = title;
@@ -359,12 +364,17 @@ function wireProjectDetails() {
 function render() {
     if (!state.loaded) return;
     const [start, end] = currentRange();
-    const entries = entriesInRange(start, end);
+    const entries = state.activeView === 'timeline' ? timelineEntries(state.schedules, formatDate(start), formatDate(end), projectMatches) : entriesInRange(start, end);
     renderHeader(entries, start, end);
     if (state.activeView === 'day') renderDay();
     if (state.activeView === 'week') renderWeek();
     if (state.activeView === 'month') renderMonth();
     if (state.activeView === 'personnel') renderPersonnel();
+    if (state.activeView === 'timeline') {
+        const dates = []; for (let date = new Date(start); date <= end; date = addDays(date, 1)) dates.push(formatDate(date));
+        elements.root.innerHTML = timelineHtml(entries, dates, state.timelinePage);
+        elements.root.querySelectorAll('[data-timeline-page]').forEach(button => button.addEventListener('click', () => { state.timelinePage = Number(button.dataset.timelinePage); render(); }));
+    }
     wireProjectDetails();
     elements.board.setAttribute('aria-busy', 'false');
 }
@@ -481,7 +491,8 @@ function connectEvents() {
 }
 
 function switchView(view) {
-    if (!['day', 'week', 'month', 'personnel'].includes(view)) return;
+    if (!['day', 'week', 'month', 'personnel', 'timeline'].includes(view)) return;
+    state.timelinePage = 0;
     state.activeView = view;
     document.querySelectorAll('[data-view]').forEach((button) => {
         const active = button.dataset.view === view;
@@ -493,6 +504,7 @@ function switchView(view) {
 }
 
 function navigate(direction) {
+    state.timelinePage = 0;
     if (state.activeView === 'day') state.anchorDate = addDays(state.anchorDate, direction);
     else if (state.activeView === 'week') state.anchorDate = addDays(state.anchorDate, direction * 7);
     else state.anchorDate = addMonths(state.anchorDate, direction);
@@ -549,11 +561,13 @@ function setupInteractions() {
         clearTimeout(refreshTimer);
         refreshTimer = setTimeout(() => {
             state.search = elements.search.value.trim();
+            state.timelinePage = 0;
             render();
         }, 120);
     });
     elements.status.addEventListener('change', () => {
         state.status = elements.status.value;
+        state.timelinePage = 0;
         render();
     });
     elements.refreshButton.addEventListener('click', () => loadData());

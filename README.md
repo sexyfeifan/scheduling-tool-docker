@@ -1,6 +1,6 @@
 # 罐头场通告排期 — Docker 版本
 
-> 当前源码：**v3.79**（本地开发，未发布镜像）| 已发布镜像：`sexyfeifan/scheduling-tool:3.72`
+> 当前源码：**v3.80**（本地开发，未发布镜像）| 已发布镜像：`sexyfeifan/scheduling-tool:3.72`
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/sexyfeifan/scheduling-tool)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
 [![Docker Image Size](https://img.shields.io/docker/image-size/sexyfeifan/scheduling-tool/latest)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
@@ -8,7 +8,7 @@
 
 ## 简介
 
-当前源码处于 v3.73–v3.80 顺序升级阶段，尚未发布新镜像。默认 Compose 保持已发布的 v3.72，
+当前源码已完成 v3.73–v3.80 顺序升级及本地验收，尚未发布新镜像。默认 Compose 保持已发布的 v3.72，
 不要将未发布源码版本直接当作 Docker Hub 标签拉取。本地构建时请使用 `version.json` 的源码版本。
 
 外网部署建议设置 `WORKSPACE_PASSWORD`（至少 12 位）和可选 `WORKSPACE_USERNAME`（默认 `admin`），
@@ -27,6 +27,8 @@
 - 日视图（查看单日排期，左右切换日期）
 - 月视图日历（项目/人员模式切换，显示每日排期名称）
 - 人员排期矩阵（按自然月显示，按部门分组，角色颜色标记）
+- 独立只读全景制作时间轴，展示渠道图标、制作节点、负责人、截止日期与完成数量
+- 可选制作流程与结束时间，区分真实时间重叠和同日多项目提醒
 - 项目添加 / 编辑 / 删除 / 复制（新增与移动免编辑密码确认）
 - 卡片按项目类型鲜艳配色（平面=绿 / 视频=粉 / 直播=蓝 / 试做=紫 / 特殊=橘），支持自定义颜色
 - 卡片以小图标显示微博、抖音、B 站、视频号、小红书投放平台，并用可旋转手机图标区分横屏与竖屏；自定义平台保留文字标签
@@ -182,16 +184,11 @@ docker compose pull && docker compose up -d
 ### 构建多架构镜像（开发者）
 
 ```bash
-# 创建并使用 buildx builder
-docker buildx create --name multiarch-builder --use
+# 仅本地验收，独立挂载 .dev-data 与 .dev-backups
+docker compose -f docker-compose.dev.yml up -d --build
 
-# 构建并推送多架构镜像
-docker buildx build \
-  --platform linux/amd64,linux/arm64 \
-  --build-arg BUILD_DATE=$(date +%Y-%m-%d) \
-  -t sexyfeifan/scheduling-tool:3.72 \
-  -t sexyfeifan/scheduling-tool:latest \
-  --push .
+# 只有明确批准发布时执行；版本须与 version.json 一致，运行质量门禁
+DOCKERHUB_NAMESPACE=sexyfeifan VERSION=3.80 bash scripts/docker-build-push.sh
 ```
 
 ---

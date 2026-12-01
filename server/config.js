@@ -4,7 +4,7 @@ const release = require('../version.json');
 
 const APP_VERSION = release.productVersion;
 const APP_CREATE_DATE = '2026-06-03';
-const BUILD_DATE = process.env.BUILD_DATE || APP_CREATE_DATE;
+const BUILD_DATE = process.env.BUILD_DATE || (release.releaseStatus === 'development' ? '' : APP_CREATE_DATE);
 const SCHEMA_VERSION = release.dataSchemaVersion;
 
 function resolveStorageDir(envName, dirName) {

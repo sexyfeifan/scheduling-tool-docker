@@ -11,6 +11,27 @@ afterEach(() => {
 });
 
 describe('browser API client', () => {
+  it('does not replace a live event snapshot with an older pending response', async () => {
+    let resolveRead;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(resolve => { resolveRead = resolve; })));
+    const client = createApiClient({});
+    const pending = client.getSchedules();
+    const fresh = [{ id: 'project_live', name: '实时更新' }];
+    client.rememberSchedule('2026-12-01', fresh);
+    resolveRead(new Response(JSON.stringify({ '2026-12-01': [] }), { headers: { 'content-type': 'application/json' } }));
+    await pending;
+    expect(client.getScheduleSnapshot('2026-12-01')).toEqual(fresh);
+  });
+
+  it('uses the caller snapshot even after a background range refresh', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ projects: [] }), { headers: { 'content-type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const client = createApiClient({});
+    client.rememberSchedule('2026-12-01', [{ id: 'new_server_project' }]);
+    await client.saveSchedule({ date: '2026-12-01', projects: [], expectedProjects: [] });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).expectedProjects).toEqual([]);
+  });
+
   it('keeps immutable fetched snapshots on day writes and carries structured conflicts', async () => {
     const original = [{ id: 'project_1', name: '原项目' }];
     const fetchMock = vi.fn()

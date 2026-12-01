@@ -229,7 +229,7 @@ const STATUS_COLORS = {
 
 const TYPE_COLORS_PROXY = new Proxy({}, {
   get(_, typeName) {
-    const hex = (window.typeColors && window.typeColors[typeName]) || (window.getTypeColor && window.getTypeColor(typeName)) || '#9f927d';
+    const hex = (window.typeColors && Object.hasOwn(window.typeColors, typeName) && window.typeColors[typeName]) || (window.getTypeColor && window.getTypeColor(typeName)) || '#9f927d';
     return { bg: hex, color: '#fff' };
   }
 });

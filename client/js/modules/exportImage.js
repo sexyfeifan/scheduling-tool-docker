@@ -52,7 +52,16 @@ export async function captureImagePages(element, { backgroundColor = '#f8f8f0', 
     host.className = 'export-render-root';
     host.style.cssText = `position:absolute;left:0;top:-100000px;background:${backgroundColor};overflow:hidden;`;
     const clone = element.cloneNode(true);
-    const width = Math.ceil(Math.max(element.scrollWidth, element.getBoundingClientRect().width));
+    const scrollingSelectors = '.ro-panorama-scroll, .ro-personnel-scroll, .ro-week-scroll, .ro-month-scroll, .personnel-matrix';
+    const sourceRect = element.getBoundingClientRect();
+    const sourceScrollers = [...element.querySelectorAll(scrollingSelectors)];
+    const width = Math.ceil(Math.max(element.scrollWidth, sourceRect.width,
+        ...sourceScrollers.map(item => item.scrollWidth + Math.max(0, item.getBoundingClientRect().left - sourceRect.left))));
+    const clonedScrollers = [...clone.querySelectorAll(scrollingSelectors)];
+    clonedScrollers.forEach((item, index) => {
+        item.style.overflow = 'visible'; item.style.maxWidth = 'none';
+        item.style.width = `${sourceScrollers[index].scrollWidth}px`; item.scrollLeft = 0; item.scrollTop = 0;
+    });
     clone.style.width = `${width}px`; clone.style.maxWidth = 'none'; clone.style.margin = '0';
     host.appendChild(clone); document.body.appendChild(host);
     try {

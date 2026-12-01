@@ -4,6 +4,7 @@ import { renderNoticeModal } from './modules/noticeView.js';
 import { renderProjectConflict } from './modules/conflictDialog.js';
 import { createWorkflowEditor } from './modules/workflowEditor.js';
 import { workflowSummary } from '../../shared/workflow.mjs';
+import { getProjectPeople } from '../../shared/personnel.mjs';
 import { renderToCanvas as html2canvas, captureImagePages, showImagePages } from './modules/exportImage.js';
 import { getMonday, formatDate, formatMonthDay, getWeekDates, getWeekNumber } from './modules/date.js';
 import { createDefaultFilters, matchesProjectFilters } from './modules/filters.js';
@@ -68,7 +69,7 @@ let typeColors = { ...DEFAULT_TYPE_COLORS };
 
 function getTypeColor(typeName) {
     if (!typeName) return '#9f927d';
-    if (typeColors[typeName]) return typeColors[typeName];
+    if (Object.hasOwn(typeColors, typeName)) return typeColors[typeName];
     const used = new Set(Object.values(typeColors));
     const avail = TYPE_COLOR_PALETTE.find(c => !used.has(c)) || '#9f927d';
     typeColors[typeName] = avail;
@@ -393,11 +394,12 @@ const backupAPI = {
 };
 
 // 按日期持久化排期：无项目时删除当天记录，避免残留空数组数据
-async function persistScheduleDate(dateStr) {
+async function persistScheduleDate(dateStr, expectedProjects) {
     const projects = scheduleData[dateStr] || [];
     const saved = await scheduleAPI.saveSchedule({
         date: dateStr,
-        projects
+        projects,
+        expectedProjects
     });
     if (saved && Array.isArray(saved.projects)) {
         scheduleData[dateStr] = saved.projects;
@@ -1207,6 +1209,7 @@ function connectSSE() {
                 scheduleData[data.date] = data.projects;
                 // 重新渲染当前周的视图
                 renderSchedule();
+                loadScheduleData();
                 break;
             case 'backupStatus':
                 if (data.warning) showToast(data.warning, 'warning', 10000);
@@ -1218,6 +1221,7 @@ function connectSSE() {
                 delete scheduleData[data.date];
                 // 重新渲染当前周的视图
                 renderSchedule();
+                loadScheduleData();
                 break;
             case 'settingsUpdate':
                 // 更新本地设置
@@ -3011,7 +3015,7 @@ async function showConflictModal() {
             c.projects.forEach((projName, pi) => {
                 html += `<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 10px;background:rgba(255,255,255,0.6);border-radius:8px;font-size:12px;">
                     <span class="conflict-jump" data-date="${c.date}" style="cursor:pointer;flex:1;color:#794f27;font-weight:600;">${escapeHtml(projName)}</span>
-                    <button class="conflict-delete-btn" data-date="${c.date}" data-project="${escapeAttr(projName)}" style="background:none;border:none;color:#e05a5a;cursor:pointer;font-size:16px;padding:2px 6px;border-radius:6px;" title="删除此项目">×</button>
+                    <button class="conflict-delete-btn" data-date="${c.date}" data-project-id="${escapeAttr(c.projectIds?.[pi] || '')}" data-project="${escapeAttr(projName)}" style="background:none;border:none;color:#e05a5a;cursor:pointer;font-size:16px;padding:2px 6px;border-radius:6px;" title="删除此项目">×</button>
                 </div>`;
             });
             html += '</div></div>';
@@ -3042,20 +3046,14 @@ async function showConflictModal() {
                 e.stopPropagation();
                 const date = btn.dataset.date;
                 const projName = btn.dataset.project;
-                if (!date || !projName) return;
+                const projectId = btn.dataset.projectId;
+                if (!date || !projName || !projectId) return;
                 if (!confirm(`确定删除 ${date} 的项目「${projName}」？`)) return;
                 try {
-                    const schedules = scheduleData[date] || [];
-                    const idx = schedules.findIndex(p => p.name === projName);
-                    if (idx !== -1) {
-                        schedules.splice(idx, 1);
-                        if (schedules.length === 0) {
-                            await scheduleAPI.deleteSchedule(date);
-                            delete scheduleData[date];
-                        } else {
-                            await scheduleAPI.saveSchedule({ date, projects: schedules });
-                            scheduleData[date] = schedules;
-                        }
+                    const result = await withEditAccess(() => apiClient.batchSchedules({ action: 'delete', projectIds: [projectId] }));
+                    if (result.schedules) {
+                        scheduleData = result.schedules;
+                        pushUndoSnapshot('删除冲突项目', result.beforeSchedules, scheduleData);
                         renderSchedule();
                         showToast(`已删除「${projName}」`, 'success');
                         showConflictModal();
@@ -3242,8 +3240,7 @@ function renderHeatmapChart(range) {
 // 渲染排行榜和每日项目数（按时间范围切换）
 function renderHeatmapStats(range) {
     const { startDate, endDate } = getHeatmapDateRange(range);
-    const roles = roleCategories.filter(c => c.key !== 'location').map(c => c.key);
-    const personCount = {};
+    const personCount = Object.create(null);
     const dayCount = {};
 
     Object.entries(scheduleData).forEach(([dateStr, projects]) => {
@@ -3254,17 +3251,9 @@ function renderHeatmapStats(range) {
             const dayLabel = formatMonthDay(new Date(dateStr + 'T00:00:00'));
             dayCount[dayLabel] = (dayCount[dayLabel] || 0) + 1;
 
-            roles.forEach(role => {
-                const val = project[role];
-                if (!val) return;
-                const raw = Array.isArray(val) ? val : [val];
-                const names = raw.flatMap(s => String(s).split(/[,，、]+/));
-                names.forEach(name => {
-                    const n = (name || '').trim();
-                    if (n && n !== '无' && n !== '-') {
-                        personCount[n] = (personCount[n] || 0) + 1;
-                    }
-                });
+            const names = new Set(getProjectPeople(project, window.__currentSettings || { roleCategories }).map(person => person.name));
+            names.forEach(name => {
+                if (name !== '无' && name !== '-') personCount[name] = (personCount[name] || 0) + 1;
             });
         });
     });
@@ -3405,6 +3394,7 @@ async function loadDataManagement() {
 
             try {
                 const allSchedules = await scheduleAPI.getSchedules();
+                const changes = [];
                 let changeCount = 0;
                 const SEPARATORS = ['、', '/', '，', ',', '；', ';'];
 
@@ -3426,21 +3416,23 @@ async function loadDataManagement() {
                 }
 
                 for (const [date, projects] of Object.entries(allSchedules)) {
+                    const expectedProjects = JSON.parse(JSON.stringify(projects));
                     let changed = false;
                     projects.forEach(proj => {
                         targetRoles.forEach(rk => {
-                            const res = replaceInField(proj[rk], oldName, newName);
+                            const res = replaceInField(serializeOptionValues(parseStoredOptionValues(getStoredRoleValue(proj, rk))), oldName, newName);
                             if (res.changed) {
-                                proj[rk] = res.result;
+                                Object.assign(proj, mergeProjectRoleValues(proj, { [rk]: res.result }));
                                 changed = true;
                                 changeCount++;
                             }
                         });
                     });
                     if (changed) {
-                        await scheduleAPI.saveSchedule({ date, projects });
+                        changes.push({ date, projects, expectedProjects });
                     }
                 }
+                if (changes.length) await withEditAccess(() => apiClient.saveScheduleDates(changes));
 
                 const freshSettings = await settingAPI.getSettings();
                 for (const rk of targetRoles) {
@@ -3467,7 +3459,7 @@ async function loadDataManagement() {
                 const preview = document.getElementById('rename-preview');
                 if (preview) {
                     preview.className = 'data-preview show';
-                    preview.innerHTML = `<span style="color:#6fba2c;font-weight:700;">✓ 已将「${oldName}」（${roleLabel}）替换为「${newName}」，共 ${changeCount} 条记录（含并列人名自动拆分）</span>`;
+                    preview.textContent = `✓ 已将「${oldName}」（${roleLabel}）替换为「${newName}」，共 ${changeCount} 条记录（含并列人名自动拆分）`;
                 }
             } catch (err) {
                 showToast('操作失败: ' + err.message, 'error');
@@ -3490,31 +3482,35 @@ async function loadDataManagement() {
 
             try {
                 const allSchedules = await scheduleAPI.getSchedules();
+                const changes = [];
                 let changeCount = 0;
                 for (const [date, projects] of Object.entries(allSchedules)) {
+                    const expectedProjects = JSON.parse(JSON.stringify(projects));
                     let changed = false;
                     projects.forEach(proj => {
-                        const names = String(proj[srcRole] || '')
-                            .split(/[、,，;；/|]+/)
-                            .map(name => name.trim())
-                            .filter(Boolean);
+                        const names = parseStoredOptionValues(getStoredRoleValue(proj, srcRole));
                         if (names.includes(srcName)) {
-                            proj[srcRole] = [...new Set(names.map(name => name === srcName ? tgtName : name))].join('、');
+                            const values = srcRole === tgtRole
+                                ? { [srcRole]: [...new Set(names.map(name => name === srcName ? tgtName : name))].join('、') }
+                                : { [srcRole]: names.filter(name => name !== srcName).join('、'),
+                                    [tgtRole]: [...new Set([...parseStoredOptionValues(getStoredRoleValue(proj, tgtRole)), tgtName])].join('、') };
+                            Object.assign(proj, mergeProjectRoleValues(proj, values));
                             changed = true;
                             changeCount++;
                         }
                     });
                     if (changed) {
-                        await scheduleAPI.saveSchedule({ date, projects });
+                        changes.push({ date, projects, expectedProjects });
                     }
                 }
+                if (changes.length) await withEditAccess(() => apiClient.saveScheduleDates(changes));
                 showToast(`完成！共交接 ${changeCount} 条记录`, 'success');
                 scheduleData = await scheduleAPI.getSchedules();
                 renderSchedule();
                 const preview = document.getElementById('transfer-preview');
                 if (preview) {
                     preview.className = 'data-preview show';
-                    preview.innerHTML = `<span style="color:#6fba2c;font-weight:700;">✓ 已将「${srcName}」（${srcLabel}）的 ${changeCount} 条任务交接给「${tgtName}」（${tgtLabel}）</span>`;
+                    preview.textContent = `✓ 已将「${srcName}」（${srcLabel}）的 ${changeCount} 条任务交接给「${tgtName}」（${tgtLabel}）`;
                 }
             } catch (err) {
                 showToast('操作失败: ' + err.message, 'error');
@@ -4386,7 +4382,7 @@ async function deleteProject(dateStr, projectIndex) {
                 delete scheduleData[dateStr];
             }
             
-            await persistScheduleDate(dateStr);
+            await persistScheduleDate(dateStr, beforeState[dateStr] || []);
             
             pushUndoSnapshot('删除项目', beforeState, scheduleData);
             renderSchedule();
@@ -4623,7 +4619,7 @@ async function createMultipleProjects(projectNames, date) {
         scheduleData[dateStr].push(...newProjects);
         
         // 保存到API
-        await persistScheduleDate(dateStr);
+        await persistScheduleDate(dateStr, beforeState[dateStr] || []);
         
         // 重新渲染
         pushUndoSnapshot('粘贴识别创建项目', beforeState, scheduleData);
@@ -5290,7 +5286,9 @@ async function handleImportFile(event) {
 let copyProjectData = null; // 存储待复制的项目信息
 
 function showCopyModal(dateStr, projectIndex) {
-    copyProjectData = { date: dateStr, index: projectIndex };
+    const sourceProject = scheduleData[dateStr]?.[projectIndex];
+    if (!sourceProject) return;
+    copyProjectData = JSON.parse(JSON.stringify(sourceProject));
     const copyModal = document.getElementById('copy-modal');
     const dateOptionsContainer = document.getElementById('copy-date-options');
     
@@ -5360,14 +5358,17 @@ function showCopyModal(dateStr, projectIndex) {
         }
         
         const beforeState = cloneScheduleState();
+        const nextState = JSON.parse(JSON.stringify(beforeState));
+        const confirmButton = document.getElementById('confirm-copy');
+        confirmButton.disabled = true;
         try {
-            const project = scheduleData[copyProjectData.date][copyProjectData.index];
+            const project = copyProjectData;
             
             for (const option of selectedOptions) {
                 const targetDate = option.dataset.date;
                 
-                if (!scheduleData[targetDate]) {
-                    scheduleData[targetDate] = [];
+                if (!nextState[targetDate]) {
+                    nextState[targetDate] = [];
                 }
                 
                 // 创建副本项目（不添加后缀）
@@ -5377,23 +5378,25 @@ function showCopyModal(dateStr, projectIndex) {
                     name: project.name
                 };
                 
-                scheduleData[targetDate].push(copiedProject);
-                
-                // 保存到API
-                await scheduleAPI.saveSchedule({
-                    date: targetDate,
-                    projects: scheduleData[targetDate]
-                });
+                nextState[targetDate].push(copiedProject);
             }
+            const changes = [...selectedOptions].map(option => ({
+                date: option.dataset.date,
+                projects: nextState[option.dataset.date],
+                expectedProjects: beforeState[option.dataset.date] || []
+            }));
+            const result = await withEditAccess(() => apiClient.saveScheduleDates(changes));
+            scheduleData = result.schedules;
             
             pushUndoSnapshot('跨周复制项目', beforeState, scheduleData);
             renderSchedule();
             showToast(`成功复制到 ${selectedOptions.length} 个日期`, 'success');
         } catch (error) {
             console.error('复制项目时出错:', error);
-            scheduleData = beforeState;
-            renderSchedule();
             showToast(error.message || '复制项目时出错，请重试', 'error');
+            return;
+        } finally {
+            confirmButton.disabled = false;
         }
         
         copyModal.style.display = 'none';
@@ -5531,7 +5534,7 @@ async function sortDayProjects(dateStr) {
     // compute previous day key
     const d = new Date(dateStr + 'T00:00:00');
     d.setDate(d.getDate() - 1);
-    const prevDateStr = d.toISOString().slice(0, 10);
+    const prevDateStr = formatDate(d);
     const prevNames = new Set((scheduleData[prevDateStr] || []).map(p => p.name));
 
     const toMinutes = (t) => {
@@ -5553,12 +5556,13 @@ async function sortDayProjects(dateStr) {
     const beforeState = cloneScheduleState();
     scheduleData[dateStr] = sorted;
     try {
-        await persistScheduleDate(dateStr);
+        await persistScheduleDate(dateStr, beforeState[dateStr] || []);
         pushUndoSnapshot('一键排序', beforeState, scheduleData);
         renderSchedule();
         showToast('排序完成', 'success');
     } catch (err) {
         console.error('排序保存失败:', err);
+        await loadScheduleData();
         showToast('排序保存失败', 'error');
     }
 }

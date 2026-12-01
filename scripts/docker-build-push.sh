@@ -32,6 +32,7 @@ fi
 
 node "${ROOT_DIR}/scripts/check-version.mjs"
 bash "${ROOT_DIR}/scripts/release-check.sh"
+(cd "${ROOT_DIR}/server" && npm run test:browser)
 
 FULL_IMAGE="${DOCKERHUB_NAMESPACE}/${IMAGE_NAME}"
 

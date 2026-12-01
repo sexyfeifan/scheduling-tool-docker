@@ -2,9 +2,12 @@ export function getProjectWorkflow(project = {}) {
     const value = project.workflow ?? project.legacyFields?.workflow;
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 }
+export function createWorkflowNodeId() {
+    return `node_${globalThis.crypto?.randomUUID?.() || `${Date.now()}_${Math.random().toString(16).slice(2)}`}`;
+}
 export function workflowSummary(project) {
     const workflow = getProjectWorkflow(project);
-    const nodes = Array.isArray(workflow.nodes) ? workflow.nodes.filter(node => node && typeof node === 'object') : [];
+    const nodes = Array.isArray(workflow.nodes) ? workflow.nodes.filter(node => node && typeof node === 'object' && !Array.isArray(node)) : [];
     return { owner: typeof workflow.owner === 'string' ? workflow.owner : '', dueDate: workflow.dueDate || '',
         total: nodes.length, done: nodes.filter(node => node.status === 'done').length };
 }
@@ -13,8 +16,8 @@ export function normalizeWorkflow(raw) {
     // 可选增量字段：保留未知字段/未来格式，不为旧项目强制制造节点。
     const result = JSON.parse(JSON.stringify(raw));
     if (Array.isArray(result.nodes)) result.nodes = result.nodes.map(node => {
-        if (!node || typeof node !== 'object') return node;
-        return { ...node, id: node.id || `node_${globalThis.crypto.randomUUID()}` };
+        if (!node || typeof node !== 'object' || Array.isArray(node)) return node;
+        return { ...node, id: node.id || createWorkflowNodeId() };
     });
     return result;
 }

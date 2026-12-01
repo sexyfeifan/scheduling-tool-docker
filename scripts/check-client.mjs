@@ -30,6 +30,7 @@ function visitModule(filePath) {
 }
 
 visitModule(entry);
+visitModule(path.join(clientDir, 'js', 'readonly.js'));
 
 const moduleFiles = fs.readdirSync(modulesDir)
   .filter(name => name.endsWith('.js'))

@@ -11,18 +11,28 @@ export function createApiClient({
     getEditPassword
 }) {
     let knownSchedules = {};
+    let scheduleRevision = 0;
+    let readSequence = 0;
     const clone = value => JSON.parse(JSON.stringify(value));
     function rememberSchedules(schedules, replace = false) {
+        scheduleRevision++;
         if (replace) knownSchedules = {};
         Object.entries(schedules || {}).forEach(([date, projects]) => {
             if (Array.isArray(projects)) knownSchedules[date] = clone(projects);
         });
         return schedules;
     }
+    async function readSchedules(query) {
+        const revision = scheduleRevision;
+        const sequence = ++readSequence;
+        const data = await request(`/schedules${query ? `?${query}` : ''}`);
+        if (revision === scheduleRevision && sequence === readSequence) rememberSchedules(data, !query);
+        return data;
+    }
     async function saveDate(payload) {
         const body = { expectedProjects: clone(knownSchedules[payload.date] || []), ...payload };
         const result = await request('/schedules', { method: 'POST', body: JSON.stringify(body) });
-        if (Array.isArray(result.projects)) knownSchedules[payload.date] = clone(result.projects);
+        if (Array.isArray(result.projects)) rememberSchedules({ [payload.date]: result.projects });
         return result;
     }
     async function request(path, options = {}) {
@@ -101,16 +111,16 @@ export function createApiClient({
         version: () => request('/version'),
         getSchedules: (params = {}) => {
             const query = new URLSearchParams(params).toString();
-            return request(`/schedules${query ? `?${query}` : ''}`).then(data => rememberSchedules(data, !query));
+            return readSchedules(query);
         },
         fetchSchedules: (startDate, endDate) => {
             const params = new URLSearchParams();
             if (startDate) params.append('startDate', startDate);
             if (endDate) params.append('endDate', endDate);
             const query = params.toString();
-            return request(`/schedules${query ? `?${query}` : ''}`).then(data => rememberSchedules(data, !query));
+            return readSchedules(query);
         },
-        rememberSchedule: (date, projects) => { knownSchedules[date] = clone(projects || []); },
+        rememberSchedule: (date, projects) => rememberSchedules({ [date]: projects || [] }),
         getScheduleSnapshot: (date) => clone(knownSchedules[date] || []),
         saveSchedule: saveDate,
         updateScheduleProject: async (id, payload) => {
@@ -129,14 +139,14 @@ export function createApiClient({
         },
         createScheduleProject: async (payload) => {
             const result = await request('/schedules/projects', { method: 'POST', body: JSON.stringify(payload) });
-            knownSchedules[payload.date] = clone(result.projects);
+            rememberSchedules({ [payload.date]: result.projects });
             return result;
         },
         deleteSchedule: async (date) => {
             const result = await request(`/schedules/${date}`, {
                 method: 'DELETE', body: JSON.stringify({ expectedProjects: clone(knownSchedules[date] || []) })
             });
-            knownSchedules[date] = [];
+            rememberSchedules({ [date]: [] });
             return result;
         },
         batchSchedules: async (payload) => {

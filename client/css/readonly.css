@@ -10,6 +10,22 @@
     --ro-radius: 22px;
 }
 
+.ro-panorama-help { color: var(--ro-muted); font-size: 13px; }
+.ro-panorama-scroll { overflow: auto; max-width: 100%; border: 1px solid var(--ro-border); border-radius: 14px; }
+.ro-panorama { width: max-content; min-width: 100%; }
+.ro-panorama-row { display: grid; grid-template-columns: 260px repeat(var(--timeline-days), 112px); min-height: 58px; }
+.ro-panorama-row.header { position: sticky; top: 0; z-index: 5; background: #e7f4ec; font-weight: 700; }
+.ro-panorama-name { position: sticky; left: 0; z-index: 2; min-width: 0; padding: 10px 12px; background: var(--ro-surface); border-right: 1px solid var(--ro-border); border-bottom: 1px solid var(--ro-border); overflow-wrap: anywhere; }
+.ro-panorama-name small { display: block; color: var(--ro-muted); margin-top: 5px; font-size: 12px; }
+.ro-panorama-title { display: block; max-width: 100%; padding: 0; border: none; background: none; text-align: left; font-weight: 700; cursor: pointer; overflow-wrap: anywhere; }
+.ro-panorama-cell { border-right: 1px solid var(--ro-border); border-bottom: 1px solid var(--ro-border); padding: 8px; min-width: 0; }
+.ro-panorama-row.node .ro-panorama-name { padding-left: 28px; font-size: 13px; }
+.ro-milestone { display: block; background: #d5f0e9; color: #236b5b; padding: 5px; border-radius: 7px; font-size: 12px; margin-bottom: 4px; }
+.ro-milestone.due { background: #f7ebcd; color: #795c20; }
+.ro-milestone.done { background: #e0eddb; color: #426737; }
+.ro-panorama-pagination { display: flex; gap: 10px; padding-top: 12px; }
+@media (max-width: 720px) { .ro-panorama-row { grid-template-columns: 210px repeat(var(--timeline-days), 96px); } }
+
 * { box-sizing: border-box; }
 
 html { color-scheme: light; }

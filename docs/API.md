@@ -1,7 +1,7 @@
 # 罐头场通告排期系统 — API 文档
 
-> 版本：v3.79（本地开发）| Base URL: `/api`
-> 更新日期：2026-10-07
+> 版本：v3.80（本地开发）| Base URL: `/api`
+> 更新日期：2026-12-01
 
 ---
 
@@ -35,6 +35,8 @@
 
 密码验证失败返回 `401 Unauthorized`。
 
+可选环境变量 `WORKSPACE_PASSWORD` 为工作区增加 HTTP Basic 认证（用户名由 `WORKSPACE_USERNAME` 设置，默认 `admin`）。默认不启用；启用后编辑页和业务接口需要工作区认证，但公开就绪检查与独立分享入口保留。生产环境通过 HTTPS 访问。此认证与编辑密码、管理员密码分别校验。
+
 ---
 
 ## 系统
@@ -47,7 +49,7 @@
 ```json
 {
   "status": "ok",
-  "version": "3.72",
+  "version": "3.80",
   "uptimeSeconds": 3600,
   "startedAt": "2026-08-29T10:00:00.000Z"
 }
@@ -62,7 +64,7 @@
 ```json
 {
   "status": "ready",
-  "version": "3.72",
+  "version": "3.80",
   "checks": {
     "database": "ok",
     "dataStorage": "ok",
@@ -82,7 +84,7 @@
 **响应：**
 ```json
 {
-  "version": "3.72",
+  "version": "3.80",
   "createDate": "2026-01-01",
   "buildDate": "2026-06-20"
 }
@@ -142,6 +144,8 @@
 | `audio` | string | 录音 |
 | `business` | string | 商务 |
 | `startTime` | string | 开始时间，格式 `HH:mm` |
+| `endTime` | string | 可选结束时间；早于或等于开始时间时按次日结束计算 |
+| `workflow` | object | 可选制作流程：`schemaVersion: 1`、`owner`、`dueDate`、`nodes`；节点包含稳定 `id`、`title`、`assignee`、`dueDate`、`status`（todo/doing/done）、`completedAt` |
 | `laodao` | boolean | 是否老刀 |
 | `status` | string | 状态：confirmed/pending |
 | `isAdvertiser` | boolean | 是否广告商单 |
@@ -495,6 +499,8 @@ v3.72 响应额外包含操作前 `beforeSchedules` 和操作后 `schedules` 完
 
 获取备份列表。需要管理员密码。
 
+未完成写入的临时备份目录不进入列表。备份名称含随机后缀，避免同秒并发覆盖。
+
 **响应：**
 ```json
 [
@@ -507,9 +513,19 @@ v3.72 响应额外包含操作前 `beforeSchedules` 和操作后 `schedules` 完
 ]
 ```
 
+### GET /api/backups/status
+
+管理员可查看最近备份/副本/恢复演练状态。状态属于当前进程的运行诊断，重启后重新记录。
+
+### POST /api/backups/verify
+
+管理员提交 `{ "backup": <完整备份文档> }`，在临时 SQLite 中实际恢复并核对内容，不修改当前数据。与仅验证格式的 `/api/backups/inspect` 分开。
+
+可选 `BACKUP_VERIFY_AFTER_CREATE=1` 在每次备份创建后执行演练；`BACKUP_REPLICA_DIR` 配置独立目录副本。副本失败保留主备份，返回 `warning` 并推送 `backupStatus`，不把失败报告成完整成功。
+
 ### POST /api/restore
 
-从服务端备份恢复。需要管理员密码；恢复前会自动创建当前数据快照，并在单个 SQLite 事务内完成恢复和计数校验。
+从服务端备份恢复。需要管理员密码；恢复前会自动创建当前数据快照，并在单个 SQLite 事务内完成恢复、计数及内容校验。
 
 **请求体：**
 ```json

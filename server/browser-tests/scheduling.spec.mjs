@@ -28,3 +28,16 @@ test('public read-only workspace exports without any edit entry', async ({ page 
   await expect(page.locator('#image-pages-preview img')).not.toHaveCount(0);
   expect(await page.locator('#image-pages-preview img').first().evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
 });
+
+test('panoramic readonly view shows channels and node progress without exposing edit controls', async ({ page, request }) => {
+  const d = new Date(); const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  await request.post('/api/schedules/projects', { data: { date: day, project: { name: '全景制作项目', platforms: ['微博'], workflow: { schemaVersion: 1, owner: '负责人', nodes: [{ id: 'n1', title: '剪辑', status: 'done', dueDate: day }] } } } });
+  await page.goto('/canbox'); await page.getByRole('button', { name: '全景', exact: true }).click();
+  await expect(page.locator('.ro-panorama')).toBeVisible(); await expect(page.locator('.ro-panorama')).toContainText('完成 1/1 个节点');
+  await expect(page.locator('.ro-panorama img[src$="weibo.png"]')).not.toHaveCount(0);
+  await expect(page.locator('#project-form')).toHaveCount(0);
+  const fullWidth = await page.locator('.ro-panorama-scroll').evaluate(element => element.scrollWidth);
+  await page.getByRole('button', { name: '导出', exact: true }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  expect(await page.locator('#image-pages-preview img').first().evaluate(img => img.naturalWidth)).toBeGreaterThanOrEqual(Math.min(fullWidth, 4096));
+});
