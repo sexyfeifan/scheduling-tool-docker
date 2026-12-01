@@ -109,6 +109,8 @@
         <div class="system-status-strip">
             <div class="system-status-items">
                 <span id="health-badge" class="health-badge">系统检查中</span>
+                <span id="schedule-sync-status" class="health-badge" role="status" aria-live="polite">排期加载中</span>
+                <button id="retry-schedule-load" class="btn" type="button" hidden>重新加载排期</button>
                 <button id="api-readonly-badge" class="api-readonly-badge" type="button" hidden>写入保护已开启 · 点击管理</button>
             </div>
             <div class="version-info" id="version-info">
@@ -245,6 +247,8 @@
                     <button type="button" id="apply-template" class="btn">应用模板</button>
                     <button type="button" id="save-template-from-form" class="btn">存为模板</button>
                 </div>
+                <div id="project-conflict-panel" class="operation-status" role="alert" hidden></div>
+                <div id="project-save-status" class="operation-status" role="status" aria-live="polite"></div>
                 <form id="project-form">
                     <section class="project-form-section" aria-labelledby="project-basic-title">
                         <div class="project-form-section-heading">

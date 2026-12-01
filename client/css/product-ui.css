@@ -21,6 +21,10 @@
     --touch-target: 44px;
 }
 
+.operation-status { padding: 8px 12px; color: #794f27; background: #f3eedf; border-radius: 12px; margin: 8px 0; }
+.operation-status:empty, .operation-status[hidden] { display: none; }
+.operation-status pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 200px; overflow: auto; font-size: 12px; }
+
 button:focus-visible,
 summary:focus-visible,
 [tabindex]:focus-visible {

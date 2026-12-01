@@ -1,4 +1,5 @@
 import { createApiClient } from './modules/api.js';
+import { createLoadCoordinator } from './modules/loadState.js';
 import { getMonday, formatDate, formatMonthDay, getWeekDates, getWeekNumber } from './modules/date.js';
 import { createDefaultFilters, matchesProjectFilters } from './modules/filters.js';
 import { createUndoManager } from './modules/undo.js';
@@ -234,6 +235,22 @@ const apiClient = createApiClient({
     getAdminPassword: () => adminPassword,
     getEditPassword: () => editPassword
 });
+
+const scheduleLoader = createLoadCoordinator({
+    request: () => apiClient.getSchedules(),
+    onData: data => { scheduleData = data; renderSchedule(); },
+    onStatus: (status, error) => {
+        const label = document.getElementById('schedule-sync-status');
+        const retry = document.getElementById('retry-schedule-load');
+        if (label) {
+            label.textContent = status === 'error' ? `加载失败，保留上次排期：${error.message}`
+                : status === 'loading' ? '排期同步中…' : `排期已同步 ${new Date().toLocaleTimeString('zh-CN')}`;
+            label.dataset.state = status === 'error' ? 'error' : 'ok';
+        }
+        if (retry) retry.hidden = status !== 'error';
+    }
+});
+document.getElementById('retry-schedule-load')?.addEventListener('click', () => loadScheduleData());
 
 // Toast 提示函数
 function showToast(message, type = 'info', duration = 3000) {
@@ -1178,6 +1195,7 @@ function connectSSE() {
 
         switch (data.type) {
             case 'scheduleUpdate':
+                scheduleLoader.invalidate();
                 // 更新本地数据
                 apiClient.rememberSchedule(data.date, data.projects);
                 scheduleData[data.date] = data.projects;
@@ -1185,6 +1203,7 @@ function connectSSE() {
                 renderSchedule();
                 break;
             case 'scheduleDelete':
+                scheduleLoader.invalidate();
                 // 从本地数据中删除
                 apiClient.rememberSchedule(data.date, []);
                 delete scheduleData[data.date];
@@ -2301,6 +2320,8 @@ let editProjectGroupEntries = [];
 
 // 编辑项目
 function editProject(dateStr, projectIndex) {
+    document.getElementById('project-conflict-panel').hidden = true;
+    document.getElementById('project-save-status').textContent = '';
     const project = scheduleData[dateStr][projectIndex];
     currentEditingProject = { date: dateStr, index: projectIndex, id: project.id, original: JSON.parse(JSON.stringify(project)) };
     
@@ -2452,6 +2473,7 @@ async function saveProject() {
     }
     
     projectSaveInFlight = true;
+    document.getElementById('project-save-status').textContent = '正在保存，请稍候…';
     const submitButton = projectForm.querySelector('button[type="submit"]');
     if (submitButton) submitButton.disabled = true;
     try {
@@ -2474,6 +2496,7 @@ async function saveProject() {
         
         // 关闭模态框并重新渲染
         projectModal.style.display = 'none';
+        document.getElementById('project-save-status').textContent = '已保存';
         pushUndoSnapshot(currentEditingProject ? '编辑项目' : '新增项目', undoBefore, scheduleData);
         renderSchedule();
 
@@ -2507,7 +2530,11 @@ async function saveProject() {
         showToast(currentEditingProject ? '项目已更新' : '项目已创建', 'success');
     } catch (error) {
         console.error('保存项目时出错:', error);
-        if (error.code === 'SCHEDULE_CONFLICT') await loadScheduleData();
+        document.getElementById('project-save-status').textContent = `保存失败，表单草稿仍保留：${error.message}`;
+        if (error.code === 'SCHEDULE_CONFLICT') {
+            await loadScheduleData();
+            showProjectConflict(project);
+        }
         showToast(error.message || '保存项目时出错，请重试', 'error');
     } finally {
         projectSaveInFlight = false;
@@ -4264,16 +4291,29 @@ function initStartTimeOptions() {
 
 // 从API加载排期数据
 async function loadScheduleData() {
-    try {
-        // 从API获取所有数据（不传递日期范围参数）
-        scheduleData = await scheduleAPI.getSchedules();
-            
-        renderSchedule();
-    } catch (error) {
-        console.error('加载排期数据时出错:', error);
-        // 使用空对象作为默认值
-        scheduleData = {};
-        renderSchedule();
+    return scheduleLoader.load();
+}
+
+function showProjectConflict(draft) {
+    const panel = document.getElementById('project-conflict-panel');
+    panel.replaceChildren(); panel.hidden = false;
+    let latest = null;
+    for (const [date, projects] of Object.entries(scheduleData)) {
+        const index = projects.findIndex(project => project.id === draft.id);
+        if (index >= 0) { latest = { date, index, project: projects[index] }; break; }
+    }
+    const message = document.createElement('p');
+    message.textContent = latest ? '服务器内容已变化。草稿未覆盖服务器，可展开对比，或确认放弃草稿后载入最新内容。'
+        : '项目可能已移动或删除，或最新数据尚未加载成功。草稿仍保留，请先重试同步；不会自动覆盖。';
+    panel.appendChild(message);
+    const details = document.createElement('details'); const summary = document.createElement('summary');
+    summary.textContent = '展开草稿与服务器内容对比'; details.appendChild(summary);
+    const content = document.createElement('pre'); content.textContent = JSON.stringify({ 我的草稿: draft, 服务器最新: latest?.project || null }, null, 2);
+    details.appendChild(content); panel.appendChild(details);
+    if (latest) {
+        const reload = document.createElement('button'); reload.type = 'button'; reload.className = 'btn'; reload.textContent = '放弃草稿，载入最新';
+        reload.onclick = () => { if (window.confirm('确定放弃当前未保存草稿，并载入服务器最新内容？')) editProject(latest.date, latest.index); };
+        panel.appendChild(reload);
     }
 }
 
