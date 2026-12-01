@@ -45,6 +45,20 @@ afterEach(async () => {
 // 这些集成测试会创建并销毁独立 SQLite 目录；显式串行可避免并行钩子
 // 清理到仍在请求中的上下文，从而造成随机 404/未持久化等假失败。
 describe.sequential('Scheduling Tool API', () => {
+  it('publishes unique complete concurrent backups and drills recovery without touching live data', async () => {
+    const replica = await fs.mkdtemp(path.join(os.tmpdir(), 'scheduling-replica-')); cleanupTargets.push(replica);
+    const ctx = await createTempApp({ backupReplicaDir: replica }); cleanupTargets.push(ctx);
+    await request(ctx.app).post('/api/schedules/projects').send({ date: '2026-12-01', project: { name: '演练不能覆盖', legacyFields: { extra: { complete: true } } } }).expect(200);
+    const original = ctx.store.createSnapshot();
+    const backups = await Promise.all([ctx.backupService.createBackup(), ctx.backupService.createBackup(), ctx.backupService.createBackup()]);
+    expect(new Set(backups.map(item => item.backupPath)).size).toBe(3);
+    expect((await fs.readdir(replica)).filter(name => name.startsWith('backup_'))).toHaveLength(3);
+    expect((await fs.readdir(ctx.backupDir)).some(name => name.startsWith('.pending-'))).toBe(false);
+    const document = ctx.backupService.exportBackupDocument();
+    const verified = await request(ctx.app).post('/api/backups/verify').set('x-admin-password', 'admin-test').send({ backup: document }).expect(200);
+    expect(verified.body.verified).toBe(true); expect(ctx.store.createSnapshot()).toEqual(original);
+  });
+
   it('uses custom and legacy personnel consistently in search, statistics, CSV and conflicts', async () => {
     const ctx = await createTempApp(); cleanupTargets.push(ctx);
     await request(ctx.app).post('/api/settings').send({ roleCategories: [{ key: 'makeup', label: '化妆', type: 'checkbox' }], customRoleOptions: { makeup: ['化妆甲'] } }).expect(200);

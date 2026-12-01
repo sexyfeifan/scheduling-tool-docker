@@ -1,5 +1,9 @@
 const fs = require('fs').promises;
 const path = require('path');
+const os = require('node:os');
+const crypto = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
+const { atomicWriteJson } = require('./atomicFile');
 
 const { APP_CREATE_DATE, APP_VERSION, BACKUP_RETENTION_COUNT, BUILD_DATE } = require('../config');
 const logger = require('../logger');
@@ -20,16 +24,43 @@ function createBackupFolderName(prefix = 'backup') {
   const hours = String(local.getHours()).padStart(2, '0');
   const minutes = String(local.getMinutes()).padStart(2, '0');
   const seconds = String(local.getSeconds()).padStart(2, '0');
-  return `${prefix}_${year}-${month}-${day}_${hours}-${minutes}-${seconds}`;
+  return `${prefix}_${year}-${month}-${day}_${hours}-${minutes}-${seconds}_${crypto.randomBytes(6).toString('hex')}`;
 }
 
-function createBackupService(store) {
+function createBackupService(store, options = {}) {
+  const replicaDir = options.replicaDir ?? process.env.BACKUP_REPLICA_DIR ?? '';
   const runtimeStatus = {
     lastAttemptAt: null,
     lastSuccessAt: null,
     lastFailureAt: null,
-    lastError: null
+    lastError: null,
+    replicaLastSuccessAt: null, replicaLastError: null, lastVerificationAt: null
   };
+
+  async function publishSnapshot(root, name, document) {
+    await fs.mkdir(root, { recursive: true, mode: 0o700 });
+    const pending = await fs.mkdtemp(path.join(root, '.pending-'));
+    try {
+      await atomicWriteJson(path.join(pending, 'backup.json'), document);
+      inspectBackupDocument(JSON.parse(await fs.readFile(path.join(pending, 'backup.json'), 'utf8')));
+      await fs.rename(pending, path.join(root, name));
+    } catch (error) { await fs.rm(pending, { recursive: true, force: true }); throw error; }
+  }
+
+  async function verifyDocument(document) {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'scheduling-restore-drill-'));
+    const { createSqliteStore } = require('./sqliteStore');
+    const temporaryStore = createSqliteStore({ dataDir: path.join(root, 'data'), backupDir: path.join(root, 'backups') });
+    try {
+      await temporaryStore.ensureBootstrapFiles();
+      const restored = await createBackupService(temporaryStore, { replicaDir: '' }).restorePayload(document);
+      runtimeStatus.lastVerificationAt = new Date().toISOString();
+      return { verified: true, verifiedAt: runtimeStatus.lastVerificationAt, summary: restored.summary };
+    } finally {
+      if (temporaryStore.db) temporaryStore.db.close();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  }
 
   async function listBackups(prefix = 'backup_') {
     try {
@@ -75,12 +106,23 @@ function createBackupService(store) {
       await store.ensureBootstrapFiles();
       const snapshot = await store.createSnapshot();
       const dirName = createBackupFolderName();
-      const targetDir = path.join(store.backupDir, dirName);
-      const backupFile = path.join(targetDir, 'backup.json');
-
-      await fs.mkdir(targetDir, { recursive: true });
       const document = createBackupDocument(snapshot, { reason: 'scheduled-or-manual' });
-      await fs.writeFile(backupFile, JSON.stringify(document, null, 2), 'utf8');
+      await publishSnapshot(store.backupDir, dirName, document);
+      let warning = null;
+      if (replicaDir) {
+        try {
+          const replica = path.resolve(replicaDir);
+          if ([store.backupDir, store.dataDir].some(root => replica === path.resolve(root) || replica.startsWith(path.resolve(root) + path.sep)
+            || path.resolve(root).startsWith(replica + path.sep))) throw new Error('副本目录必须独立于主备份和业务数据目录');
+          await publishSnapshot(replica, dirName, document);
+          runtimeStatus.replicaLastSuccessAt = new Date().toISOString(); runtimeStatus.replicaLastError = null;
+        } catch (error) {
+          runtimeStatus.replicaLastError = error.message;
+          warning = '本地备份成功，但独立副本失败，请管理员检查备份诊断';
+          options.onWarning?.(warning);
+        }
+      }
+      if (process.env.BACKUP_VERIFY_AFTER_CREATE === '1') await verifyDocument(document);
       await autoCleanupBackups(BACKUP_RETENTION_COUNT);
 
       runtimeStatus.lastSuccessAt = new Date().toISOString();
@@ -88,6 +130,7 @@ function createBackupService(store) {
       runtimeStatus.lastError = null;
       return {
         backupPath: `/backups/${dirName}/backup.json`,
+        warning,
         backups: (await listBackups()).slice(0, BACKUP_RETENTION_COUNT)
       };
     } catch (error) {
@@ -102,6 +145,7 @@ function createBackupService(store) {
     return {
       retentionCount: BACKUP_RETENTION_COUNT,
       backupCount: backups.length,
+      replicaEnabled: Boolean(replicaDir),
       latestBackupAt: backups[0] ? backups[0].time : null,
       ...runtimeStatus
     };
@@ -167,13 +211,8 @@ function createBackupService(store) {
     const { payload } = inspected;
 
     // 先创建恢复前快照
-    const snapshotDir = path.join(store.backupDir, createBackupFolderName('before_restore'));
-    await fs.mkdir(snapshotDir, { recursive: true });
-    await fs.writeFile(
-      path.join(snapshotDir, 'backup.json'),
-      JSON.stringify(createBackupDocument(store.createSnapshot(), { reason: 'before-restore' }), null, 2),
-      'utf8'
-    );
+    await publishSnapshot(store.backupDir, createBackupFolderName('before_restore'),
+      createBackupDocument(store.createSnapshot(), { reason: 'before-restore' }));
 
     // 使用事务保证原子性：要么全部成功，要么全部回滚
     const db = store.db;
@@ -195,6 +234,14 @@ function createBackupService(store) {
         || verified.history.length !== inspected.summary.historyCount) {
         throw new Error('恢复后数据校验失败');
       }
+      if (!isDeepStrictEqual(verified.settings, payload.settings) || !isDeepStrictEqual(verified.schedules, payload.schedules)) {
+        throw new Error('恢复后的排期或设置内容不一致');
+      }
+      const historySignature = records => records.map(record => JSON.stringify([
+        String(record.ts), String(record.action), record.date || null, record.detail || null,
+        record.before_json || null, record.after_json || null, record.category || 'system', record.ip || null, record.user_agent || null
+      ])).sort();
+      if (!isDeepStrictEqual(historySignature(verified.history), historySignature(payload.history))) throw new Error('恢复后的历史内容不一致');
     });
 
     try {
@@ -225,6 +272,7 @@ function createBackupService(store) {
 
   return {
     createBackup,
+    verifyDocument,
     exportBackupDocument,
     inspectBackupPath,
     listBackups,

@@ -1203,6 +1203,9 @@ function connectSSE() {
                 // 重新渲染当前周的视图
                 renderSchedule();
                 break;
+            case 'backupStatus':
+                if (data.warning) showToast(data.warning, 'warning', 10000);
+                break;
             case 'scheduleDelete':
                 scheduleLoader.invalidate();
                 // 从本地数据中删除
@@ -2805,9 +2808,9 @@ function setupBackupEvents() {
         backupToHostBtn.onclick = async () => {
             try {
                 showLoading('正在备份...');
-                await backupAPI.createBackup();
+                const result = await backupAPI.createBackup();
                 hideLoading();
-                showToast('备份成功', 'success');
+                showToast(result.warning || '备份成功', result.warning ? 'warning' : 'success');
                 // 刷新备份列表
                 await loadBackupList();
             } catch (error) {

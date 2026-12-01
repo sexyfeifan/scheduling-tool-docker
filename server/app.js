@@ -31,7 +31,8 @@ const { addHistoryRecord } = require('./utils/historyHelper');
 function createApp(options = {}) {
   const app = express();
   const store = options.store || createSqliteStore(options);
-  const backupService = createBackupService(store);
+  const backupService = createBackupService(store, { replicaDir: options.backupReplicaDir ?? process.env.BACKUP_REPLICA_DIR ?? '',
+    onWarning: message => sendUpdateToClients({ type: 'backupStatus', warning: message }) });
   const backupPassword = options.backupPassword || BACKUP_PASSWORD;
   const corsOrigins = options.corsOrigins !== undefined ? options.corsOrigins : CORS_ORIGINS;
   const trustProxy = options.trustProxy !== undefined ? options.trustProxy : TRUST_PROXY;
@@ -280,6 +281,7 @@ function createApp(options = {}) {
       logger.info('自动备份完成');
     } catch (err) {
       logger.error(err, '自动备份失败');
+      sendUpdateToClients({ type: 'backupStatus', warning: '自动备份失败，请管理员检查备份诊断' });
     }
   });
 

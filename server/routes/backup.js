@@ -27,12 +27,19 @@ function createBackupRouter({ backupPassword, backupService, requireAdminPasswor
     res.json({
       message: '备份成功',
       backupPath: result.backupPath,
+      warning: result.warning,
       backups: result.backups
     });
   }));
 
   router.get('/backups', requireAdminPassword, asyncHandler(async (req, res) => {
     res.json(await backupService.listBackups());
+  }));
+
+  router.get('/backups/status', requireAdminPassword, asyncHandler(async (req, res) => res.json(await backupService.getStatus())));
+  router.post('/backups/verify', requireAdminPassword, asyncHandler(async (req, res) => {
+    if (!req.body?.backup) return res.status(400).json({ message: '请提供需要演练恢复的备份' });
+    res.json(await backupService.verifyDocument(req.body.backup));
   }));
 
   router.post('/restore', requireAdminPassword, asyncHandler(async (req, res) => {
