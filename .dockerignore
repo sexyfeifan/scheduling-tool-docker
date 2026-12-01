@@ -14,3 +14,9 @@
 **/*.test.*
 **/coverage
 /历史版本
+**/browser-tests
+**/playwright*
+**/vitest.config.*
+**/test-results
+**/.dev-data
+**/.dev-backups

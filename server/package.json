@@ -1,12 +1,13 @@
 {
   "name": "server",
-  "version": "3.77.0",
+  "version": "3.78.0",
   "description": "罐头场通告排期Web版后端服务",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:browser": "playwright test --config=playwright.config.mjs",
     "lint": "cd .. && server/node_modules/.bin/eslint server/ client/js/",
     "lint:fix": "cd .. && server/node_modules/.bin/eslint server/ client/js/ --fix",
     "client:check": "node ../scripts/check-client.mjs",

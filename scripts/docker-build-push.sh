@@ -31,6 +31,7 @@ if [[ "${VERSION}" != "${EXPECTED_VERSION}" ]]; then
 fi
 
 node "${ROOT_DIR}/scripts/check-version.mjs"
+bash "${ROOT_DIR}/scripts/release-check.sh"
 
 FULL_IMAGE="${DOCKERHUB_NAMESPACE}/${IMAGE_NAME}"
 
@@ -45,10 +46,6 @@ TAGS=(
   "--tag" "${FULL_IMAGE}:${VERSION}"
 )
 
-if [[ "${PUSH_LATEST}" == "1" ]]; then
-  TAGS+=("--tag" "${FULL_IMAGE}:latest")
-fi
-
 docker buildx build \
   --platform "${PLATFORMS}" \
   --build-arg "BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
@@ -58,3 +55,12 @@ docker buildx build \
   "${TAGS[@]}" \
   --push \
   "${ROOT_DIR}"
+
+# 版本镜像先上传并验证，成功后才提升 latest。
+for target_platform in ${PLATFORMS//,/ }; do
+  docker pull --platform "${target_platform}" "${FULL_IMAGE}:${VERSION}"
+  SMOKE_PLATFORM="${target_platform}" bash "${ROOT_DIR}/scripts/smoke-image.sh" "${FULL_IMAGE}:${VERSION}"
+done
+if [[ "${PUSH_LATEST}" == "1" ]]; then
+  docker buildx imagetools create --tag "${FULL_IMAGE}:latest" "${FULL_IMAGE}:${VERSION}"
+fi

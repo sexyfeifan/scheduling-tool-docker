@@ -51,3 +51,10 @@ jobs:
         env:
           BACKUP_PASSWORD: release-check-password
         run: docker compose config --quiet
+
+      - name: Install browser test runtime
+        working-directory: server
+        run: npx playwright install --with-deps chromium
+      - name: Run desktop and mobile browser regression
+        working-directory: server
+        run: npm run test:browser

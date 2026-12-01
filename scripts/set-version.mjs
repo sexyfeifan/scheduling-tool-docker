@@ -29,5 +29,6 @@ write('client/sw.js', read('client/sw.js').replace(/scheduling-tool-v\d+\.\d{2}/
 write('README.md', read('README.md')
   .replace(/^> 当前(?:版本|源码)：.*$/m, `> 当前源码：**v${version}**（本地开发，未发布镜像）| 已发布镜像：\`sexyfeifan/scheduling-tool:${published}\``));
 write('docs/API.md', read('docs/API.md').replace(/^> 版本：.*$/m, `> 版本：v${version}（本地开发）| Base URL: \`/api\``));
+write('docker-compose.dev.yml', read('docker-compose.dev.yml').replace(/APP_VERSION: '[^']+'/g, `APP_VERSION: '${version}'`));
 
 console.log(`版本已更新为 v${version}`);

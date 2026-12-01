@@ -7,11 +7,34 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version tag (e.g. 2.60)'
+        description: 'Version must match version.json'
         required: true
+      publish:
+        description: 'Explicitly authorize image publication'
+        type: boolean
+        default: false
 
 jobs:
+  quality-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+        working-directory: server
+      - run: bash scripts/release-check.sh
+      - run: npx playwright install --with-deps chromium
+        working-directory: server
+      - run: npm run test:browser
+        working-directory: server
+
   build-and-push:
+    needs: quality-gate
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -41,13 +64,14 @@ jobs:
 
       - name: Extract version
         id: version
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "version=${{ github.event.inputs.version }}" >> $GITHUB_OUTPUT
-          else
-            VERSION=${GITHUB_REF#refs/tags/v}
-            echo "version=$VERSION" >> $GITHUB_OUTPUT
-          fi
+          VERSION=$(node -p "require('./version.json').productVersion")
+          [[ "$REQUESTED_VERSION" =~ ^[0-9]+\.[0-9]{2}$ ]]
+          [[ "$REQUESTED_VERSION" == "$VERSION" ]]
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
       - name: Build and push
         uses: docker/build-push-action@v5
@@ -55,10 +79,28 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
+          build-args: |
+            APP_VERSION=${{ steps.version.outputs.version }}
+            BUILD_DATE=${{ steps.version.outputs.build_date }}
+          provenance: mode=max
+          sbom: true
           tags: |
             sexyfeifan/scheduling-tool:${{ steps.version.outputs.version }}
-            sexyfeifan/scheduling-tool:latest
             ghcr.io/${{ github.repository }}:${{ steps.version.outputs.version }}
-            ghcr.io/${{ github.repository }}:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Verify remote images
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          for platform in linux/amd64 linux/arm64; do
+            docker pull --platform "$platform" "sexyfeifan/scheduling-tool:$RELEASE_VERSION"
+            SMOKE_PLATFORM="$platform" bash scripts/smoke-image.sh "sexyfeifan/scheduling-tool:$RELEASE_VERSION"
+          done
+      - name: Promote verified release
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          docker buildx imagetools create --tag sexyfeifan/scheduling-tool:latest "sexyfeifan/scheduling-tool:$RELEASE_VERSION"
+          docker buildx imagetools create --tag "ghcr.io/${{ github.repository }}:latest" "ghcr.io/${{ github.repository }}:$RELEASE_VERSION"

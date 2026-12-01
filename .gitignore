@@ -4,9 +4,13 @@ server/.env
 .env
 .DS_Store
 server/coverage/
+server/test-results/
+server/playwright-report/
 backups/*
 !backups/.gitkeep
 data/
+.dev-data/
+.dev-backups/
 *.db
 *.db-shm
 *.db-wal

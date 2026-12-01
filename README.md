@@ -1,6 +1,6 @@
 # 罐头场通告排期 — Docker 版本
 
-> 当前源码：**v3.77**（本地开发，未发布镜像）| 已发布镜像：`sexyfeifan/scheduling-tool:3.72`
+> 当前源码：**v3.78**（本地开发，未发布镜像）| 已发布镜像：`sexyfeifan/scheduling-tool:3.72`
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/sexyfeifan/scheduling-tool)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
 [![Docker Image Size](https://img.shields.io/docker/image-size/sexyfeifan/scheduling-tool/latest)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
@@ -159,9 +159,9 @@ cd Scheduling-Tool-Docker
 # 必填：复制配置并设置至少 12 位管理员密码
 cp .env.example .env
 
-# 本地构建当前源码（不上传镜像），再启动
-docker build --build-arg APP_VERSION=3.72 -t sexyfeifan/scheduling-tool:3.72 .
-docker compose up -d --pull never
+# 独立开发环境：本地构建，不上传，不挂载现有生产数据
+docker compose -f docker-compose.dev.yml up -d --build
+# 默认访问 http://127.0.0.1:3103 ，数据保存在 .dev-data / .dev-backups
 ```
 
 v3.62 起为兼容旧版本由 root 创建的 `data/` 与 `backups/` 目录，镜像和 Compose

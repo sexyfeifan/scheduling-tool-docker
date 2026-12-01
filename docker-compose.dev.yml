@@ -1,0 +1,18 @@
+services:
+  scheduling-tool-dev:
+    image: scheduling-tool:dev
+    build:
+      context: .
+      args:
+        APP_VERSION: '3.78'
+    container_name: scheduling-tool-dev
+    user: '0:0'
+    ports:
+      - '127.0.0.1:3103:3000'
+    volumes:
+      - ./.dev-data:/app/data
+      - ./.dev-backups:/app/backups
+    environment:
+      BACKUP_PASSWORD: ${BACKUP_PASSWORD:?请设置至少12位管理员密码}
+      DATA_DIR: /app/data
+      BACKUP_DIR: /app/backups
