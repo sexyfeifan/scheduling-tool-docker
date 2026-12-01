@@ -9,6 +9,7 @@ const logger = require('../logger');
 const { APP_VERSION } = require('../config');
 const { sanitizeSettingsForClient } = require('../utils/normalize');
 const { getStoredRoleValue, getRoleDefinitions } = require('../../shared/personnel.mjs');
+const { getProjectWorkflow, workflowSummary } = require('../../shared/workflow.mjs');
 
 function createExportRouter({ store }) {
   const router = express.Router();
@@ -53,7 +54,7 @@ function createExportRouter({ store }) {
       const BOM = '\uFEFF'; // UTF-8 BOM for Excel
       const extraRoles = getRoleDefinitions(store.readSettings()).filter(role => !['director', 'photographer', 'production'].includes(role.key));
       const headers = ['日期', '项目名称', '类型', '场地', '导演', '摄影师', '制片', '状态', '开始时间'];
-      const rows = [[...headers, ...extraRoles.map(role => role.label), '发布渠道', '拍摄方向'].map(csvEscape).join(',')];
+      const rows = [[...headers, ...extraRoles.map(role => role.label), '发布渠道', '拍摄方向', '结束时间', '项目负责人', '截止日期', '制作节点完成数', '制作流程JSON'].map(csvEscape).join(',')];
 
       filtered.forEach(item => {
         (item.projects || []).forEach(proj => {
@@ -68,7 +69,9 @@ function createExportRouter({ store }) {
             csvEscape(proj.status || ''),
             csvEscape(proj.startTime || ''),
             ...extraRoles.map(role => csvEscape(getStoredRoleValue(proj, role.key))),
-            csvEscape((proj.platforms || []).join('、')), csvEscape((proj.orientations || []).join('、'))
+            csvEscape((proj.platforms || []).join('、')), csvEscape((proj.orientations || []).join('、')),
+            csvEscape(proj.endTime), csvEscape(workflowSummary(proj).owner), csvEscape(workflowSummary(proj).dueDate),
+            csvEscape(`${workflowSummary(proj).done}/${workflowSummary(proj).total}`), csvEscape(JSON.stringify(getProjectWorkflow(proj)))
           ].join(','));
         });
       });

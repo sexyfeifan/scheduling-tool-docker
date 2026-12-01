@@ -3,6 +3,7 @@ import { renderProjectCardIcons, waitForCardIcons } from './modules/cardIcons.js
 import { getStoredRoleValue } from './modules/formValues.js';
 import { getProjectPeople } from '../../shared/personnel.mjs';
 import { captureImagePages, showImagePages } from './modules/exportImage.js';
+import { getProjectWorkflow, workflowSummary } from '../../shared/workflow.mjs';
 
 const DEFAULT_ROLE_CATEGORIES = [
     { key: 'director', label: '导演' },
@@ -181,6 +182,7 @@ function cardHtml(project, date) {
         project.location ? `<span class="ro-chip">${escapeHtml(project.location)}</span>` : ''
     ].filter(Boolean).join('');
     const mediaBadges = renderProjectCardIcons(project);
+    const progress = workflowSummary(project);
     return `
         <button type="button" class="ro-card ${project.status === '取消' ? 'cancelled' : ''}"
             data-project-id="${escapeHtml(project.id || '')}" data-date="${escapeHtml(date)}"
@@ -189,6 +191,7 @@ function cardHtml(project, date) {
             ${chips ? `<span class="ro-card-meta">${chips}</span>` : ''}
             ${people ? `<span class="ro-card-people">${escapeHtml(people)}</span>` : ''}
             ${mediaBadges}
+            ${progress.total ? `<span class="ro-card-people">制作节点 ${progress.done}/${progress.total}</span>` : ''}
         </button>`;
 }
 
@@ -380,11 +383,20 @@ function showProjectDetail(date, projectId) {
     if (project.type) fields.push(['项目类型', project.type]);
     if (project.advertiserNo) fields.push(['项目编号', project.advertiserNo]);
     roleCategories().forEach((role) => {
-        if (project[role.key]) fields.push([role.label, project[role.key]]);
+        const value = getStoredRoleValue(project, role.key);
+        if (value) fields.push([role.label, value]);
     });
     if (project.laodao) fields.push(['出镜', '姜轩']);
     if (Array.isArray(project.platforms) && project.platforms.length) fields.push(['投放平台', project.platforms.join('、')]);
     if (Array.isArray(project.orientations) && project.orientations.length) fields.push(['拍摄方向', project.orientations.join('、')]);
+    const workflow = getProjectWorkflow(project);
+    if (workflow.owner) fields.push(['项目负责人', workflow.owner]);
+    if (workflow.dueDate) fields.push(['项目截止日期', workflow.dueDate]);
+    if (project.endTime) fields.push(['结束时间', project.endTime]);
+    if (Array.isArray(workflow.nodes)) workflow.nodes.forEach(node => {
+        if (node && typeof node === 'object') fields.push([`制作节点：${node.title || node.name || '未命名'}`,
+            [({ todo: '待开始', doing: '进行中', done: '已完成' })[node.status] || node.status, node.assignee, node.dueDate].filter(Boolean).join(' · ')]);
+    });
 
     const color = typeColor(project.type);
     document.getElementById('detail-content').innerHTML = `

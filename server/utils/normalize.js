@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { normalizeWorkflow } = require('../../shared/workflow.mjs');
 const bcrypt = require('bcryptjs');
 const { APP_CREATE_DATE, APP_VERSION, SCHEMA_VERSION } = require('../config');
 
@@ -122,6 +123,9 @@ function normalizeProject(project, options = {}) {
     }
     base.customFields = customFields;
   }
+  const workflow = normalizeWorkflow(project?.workflow || project?.legacyFields?.workflow);
+  if (workflow) base.workflow = workflow;
+  if (typeof project?.endTime === 'string') base.endTime = project.endTime;
 
   // 旧版本或扩展版本中的未知字段不能在升级/恢复时静默丢失。
   // 将其收拢到 legacyFields，待后续版本识别后仍可完整还原。
@@ -132,6 +136,8 @@ function normalizeProject(project, options = {}) {
       'isAdvertiser', 'advertiserNo', 'status', 'platforms', 'orientations',
       'customFields', 'legacyFields'
     ]);
+    if (workflow) knownKeys.add('workflow');
+    if (typeof project.endTime === 'string') knownKeys.add('endTime');
     const legacyFields = project.legacyFields && typeof project.legacyFields === 'object'
       && !Array.isArray(project.legacyFields)
       ? { ...project.legacyFields }

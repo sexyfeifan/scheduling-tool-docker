@@ -350,6 +350,17 @@
                     </section>
 
                     <!-- 项目组：同名日程关联 -->
+                    <section class="project-form-section" aria-label="制作流程">
+                        <h3>制作流程（可选）</h3>
+                        <div class="project-form-grid">
+                            <label>项目负责人<input id="project-owner" maxlength="120" placeholder="负责人姓名"></label>
+                            <label>项目截止日期<input id="project-due-date" type="date"></label>
+                            <label>拍摄结束时间<input id="project-end-time" type="time"><small>早于开始时间时按次日结束计算</small></label>
+                        </div>
+                        <div id="project-workflow-nodes"></div>
+                        <button id="add-workflow-node" class="btn" type="button">添加制作节点</button>
+                    </section>
+
                     <div id="project-group-section" class="form-group" style="display:none;background:rgba(25,200,185,0.06);border:1px solid rgba(25,200,185,0.2);border-radius:12px;padding:10px 14px;margin-top:4px;">
                         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
                             <span style="font-size:12px;font-weight:700;color:#19c8b9;">📎 项目组</span>

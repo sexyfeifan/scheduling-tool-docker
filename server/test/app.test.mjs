@@ -1,6 +1,7 @@
 import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
+import http from 'node:http';
 
 import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -24,7 +25,9 @@ async function createTempApp(options = {}) {
   });
 
   await store.ensureBootstrapFiles();
-  return { app, backupDir, backupService, dataDir, rootDir, stop, store };
+  const server = http.createServer(app);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  return { app: server, server, backupDir, backupService, dataDir, rootDir, stop, store };
 }
 
 async function cleanup(target) {
@@ -32,6 +35,9 @@ async function cleanup(target) {
     await fs.rm(target, { recursive: true, force: true });
     return;
   }
+  // 每个上下文持有自己的监听服务，避免每次请求重新分配端口及复用短命连接。
+  target.server?.closeAllConnections();
+  if (target.server) await new Promise(resolve => target.server.close(resolve));
   target.stop();
   await fs.rm(target.rootDir, { recursive: true, force: true });
 }
@@ -45,6 +51,31 @@ afterEach(async () => {
 // 这些集成测试会创建并销毁独立 SQLite 目录；显式串行可避免并行钩子
 // 清理到仍在请求中的上下文，从而造成随机 404/未持久化等假失败。
 describe.sequential('Scheduling Tool API', () => {
+  it('preserves optional workflows and unknown node metadata through edit and complete restore', async () => {
+    const ctx = await createTempApp(); cleanupTargets.push(ctx);
+    const workflow = { schemaVersion: 1, owner: '负责人甲', dueDate: '2026-12-10', extension: { retained: true },
+      nodes: [{ id: 'node_test', title: '剪辑', assignee: '剪辑甲', dueDate: '2026-12-05', status: 'done', completedAt: '2026-12-01T01:00:00Z', extra: { retain: 'all' } }] };
+    const first = await request(ctx.app).post('/api/schedules/projects').send({ date: '2026-12-01', project: { name: '制作流程', workflow, endTime: '18:00' } }).expect(200);
+    expect(first.body.project.workflow).toEqual(workflow);
+    const changed = await request(ctx.app).patch(`/api/schedules/projects/${first.body.project.id}`).send({ sourceDate: '2026-12-01', date: '2026-12-02', project: { ...first.body.project, name: '改名不丢节点' }, expectedProject: first.body.project }).expect(200);
+    expect(changed.body.project.workflow).toEqual(workflow);
+    const document = ctx.backupService.exportBackupDocument(); await ctx.backupService.restorePayload(document);
+    expect(ctx.store.readSchedules()[0].projects[0].workflow).toEqual(workflow);
+    expect(ctx.store.readSchedules()[0].projects[0].endTime).toBe('18:00');
+  });
+
+  it('distinguishes confirmed cross-midnight overlap from same-day reminders', async () => {
+    const ctx = await createTempApp(); cleanupTargets.push(ctx);
+    for (const [date, name, startTime, endTime] of [['2026-12-01', '跨夜', '23:00', '01:00'], ['2026-12-02', '凌晨', '00:30', '02:00'], ['2026-12-02', '下午', '14:00', '15:00']]) {
+      await request(ctx.app).post('/api/schedules/projects').send({ date, project: { name, director: '测试甲', startTime, endTime } }).expect(200);
+    }
+    const response = await request(ctx.app).get('/api/schedules/conflicts?start=2026-12-02&end=2026-12-02').expect(200);
+    expect(response.body.conflicts[0].kind).toBe('overlap'); expect(response.body.conflicts[0].overlapCount).toBe(1);
+    expect(response.body.conflicts[0].overlaps[0].projects).toEqual(['跨夜', '凌晨']);
+    const calendar = await request(ctx.app).get('/api/calendar?start=2026-12-01&end=2026-12-02').expect(200);
+    expect(calendar.text).toContain('DTEND:20261202T010000');
+  });
+
   it('publishes unique complete concurrent backups and drills recovery without touching live data', async () => {
     const replica = await fs.mkdtemp(path.join(os.tmpdir(), 'scheduling-replica-')); cleanupTargets.push(replica);
     const ctx = await createTempApp({ backupReplicaDir: replica }); cleanupTargets.push(ctx);

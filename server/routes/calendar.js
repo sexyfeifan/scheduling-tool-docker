@@ -5,6 +5,7 @@
 
 const express = require('express');
 const logger = require('../logger');
+const { getTimeWindow } = require('../../shared/workflow.mjs');
 
 function createCalendarRouter({ store }) {
   const router = express.Router();
@@ -67,13 +68,15 @@ function generateICal(schedules, startDate, endDate) {
     if (!dayData || !dayData.projects) return;
 
     dayData.projects.forEach((proj, idx) => {
-      const startTime = proj.startTime || '09:00';
+      const rawTime = typeof proj.startTime === 'string' && /^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(proj.startTime) ? proj.startTime : '09:00';
+      const startTime = rawTime.padStart(5, '0');
       const dtStart = `${date.replace(/-/g, '')}T${startTime.replace(':', '')}00`;
 
       // 结束时间 = 开始时间 + 2小时
       const [h, m] = startTime.split(':').map(Number);
       const endH = String((h + 2) % 24).padStart(2, '0');
-      const dtEnd = `${date.replace(/-/g, '')}T${endH}${String(m).padStart(2, '0')}00`;
+      const endInstant = getTimeWindow(date, proj)?.end || Date.parse(`${date}T${startTime}:00Z`) + 7200000;
+      const dtEnd = new Date(endInstant).toISOString().replace(/[-:]/g, '').slice(0, 15);
 
       // 状态映射
       const statusMap = {
@@ -95,7 +98,7 @@ function generateICal(schedules, startDate, endDate) {
       if (proj.business) persons.push(`商务：${proj.business}`);
       persons.push(`状态：${proj.status || '待确认'}`);
 
-      const uid = `schedule_${date}_${sanitizeUid(proj.name)}_${idx}@scheduling-tool`;
+      const uid = `${proj.id || `schedule_${date}_${sanitizeUid(proj.name)}_${idx}`}@scheduling-tool`;
 
       lines.push('BEGIN:VEVENT');
       lines.push(`DTSTART:${dtStart}`);

@@ -24,6 +24,10 @@
 .operation-status { padding: 8px 12px; color: #794f27; background: #f3eedf; border-radius: 12px; margin: 8px 0; }
 .operation-status:empty, .operation-status[hidden] { display: none; }
 .operation-status pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 200px; overflow: auto; font-size: 12px; }
+.workflow-node-row { display: grid; grid-template-columns: minmax(100px, 2fr) minmax(80px, 1fr) 130px 100px auto; gap: 8px; margin: 10px 0; align-items: center; }
+.workflow-node-row input, .workflow-node-row select { width: 100%; min-width: 0; padding: 8px; border: 1px solid #c8c0af; border-radius: 10px; background: #fff; color: #794f27; }
+.workflow-progress { display: block; margin-top: 8px; font-size: 11px; overflow-wrap: anywhere; }
+@media (max-width: 720px) { .workflow-node-row { grid-template-columns: 1fr 1fr; } }
 
 button:focus-visible,
 summary:focus-visible,

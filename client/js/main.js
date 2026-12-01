@@ -2,6 +2,8 @@ import { createApiClient } from './modules/api.js';
 import { createLoadCoordinator } from './modules/loadState.js';
 import { renderNoticeModal } from './modules/noticeView.js';
 import { renderProjectConflict } from './modules/conflictDialog.js';
+import { createWorkflowEditor } from './modules/workflowEditor.js';
+import { workflowSummary } from '../../shared/workflow.mjs';
 import { renderToCanvas as html2canvas, captureImagePages, showImagePages } from './modules/exportImage.js';
 import { getMonday, formatDate, formatMonthDay, getWeekDates, getWeekNumber } from './modules/date.js';
 import { createDefaultFilters, matchesProjectFilters } from './modules/filters.js';
@@ -121,6 +123,7 @@ const saveSettingsBtn = document.getElementById('save-settings');
 
 // 表单元素
 const projectForm = document.getElementById('project-form');
+const workflowEditor = createWorkflowEditor(document.getElementById('project-workflow-nodes'));
 const projectNameInput = document.getElementById('project-name');
 const projectDateInput = document.getElementById('project-date');
 const selectDateBtn = document.getElementById('select-date-btn');
@@ -1526,6 +1529,12 @@ function createProjectCard(project, dateStr, projectIndex) {
         </div>
     `;
     
+    const progress = workflowSummary(project);
+    if (progress.total || progress.owner || progress.dueDate) {
+        const label = document.createElement('div'); label.className = 'workflow-progress';
+        label.textContent = [progress.owner && `负责人 ${progress.owner}`, progress.total && `节点 ${progress.done}/${progress.total}`, progress.dueDate && `截止 ${progress.dueDate}`].filter(Boolean).join(' · ');
+        card.appendChild(label);
+    }
     // 添加点击事件
     if (!writeLocked) {
         card.addEventListener('click', (e) => {
@@ -2179,6 +2188,7 @@ function setupEventListeners() {
 function showProjectModal(dayColumn = null) {
     // 重置表单
     projectForm.reset();
+    workflowEditor.load();
     currentEditingProject = null;
     currentEditingDay = dayColumn;
     
@@ -2329,6 +2339,7 @@ function editProject(dateStr, projectIndex) {
     document.getElementById('project-conflict-panel').hidden = true;
     document.getElementById('project-save-status').textContent = '';
     const project = scheduleData[dateStr][projectIndex];
+    workflowEditor.load(project);
     currentEditingProject = { date: dateStr, index: projectIndex, id: project.id, original: JSON.parse(JSON.stringify(project)) };
     
     // 更新选项
@@ -2431,12 +2442,16 @@ function editProject(dateStr, projectIndex) {
 // 保存项目
 async function saveProject() {
     if (projectSaveInFlight) return;
+    let workflow;
+    try { workflow = workflowEditor.read(); } catch (error) { showToast(error.message, 'warning'); return; }
     const beforeState = cloneScheduleState();
     let undoBefore = beforeState;
     const originalProject = currentEditingProject && currentEditingProject.original;
     const roleValues = getProjectRoleValues();
     const project = {
         ...mergeProjectRoleValues(originalProject || {}, roleValues),
+        workflow,
+        endTime: document.getElementById('project-end-time').value,
         id: (originalProject && originalProject.id) || createProjectId(),
         name: projectNameInput.value,
         location: getCheckedValues(locationOptionsDiv),
@@ -2982,14 +2997,14 @@ async function showConflictModal() {
             return;
         }
 
-        let html = `<p style="margin-bottom:12px;color:#e05a5a;font-weight:700;">发现 ${conflicts.length} 个同日多项目提醒（不等同于时间重叠）：</p>`;
+        let html = `<p style="margin-bottom:12px;color:#e05a5a;font-weight:700;">发现 ${conflicts.length} 个排期提醒：</p>`;
         conflicts.forEach((c, ci) => {
             const severityColor = c.severity === 'high' ? '#e05a5a' : '#dba90e';
             html += `<div class="conflict-item-card" data-date="${c.date}" style="border:1.5px solid ${severityColor}40;border-radius:14px;padding:12px;margin-bottom:10px;background:${severityColor}08;cursor:pointer;transition:all 0.2s;">
                 <div style="display:flex;justify-content:space-between;align-items:flex-start;">
                     <div style="flex:1;" class="conflict-jump" data-date="${c.date}">
                         <div style="font-weight:700;color:${severityColor};">${escapeHtml(c.person)}（${escapeHtml(c.role)}）— ${c.date}</div>
-                        <div style="font-size:12px;color:#666;margin-top:4px;">同日参与 ${c.count} 个项目</div>
+                        <div style="font-size:12px;color:#666;margin-top:4px;">${escapeHtml(c.message || `同日参与 ${c.count} 个项目`)}</div>
                     </div>
                 </div>
                 <div style="margin-top:8px;display:flex;flex-direction:column;gap:4px;">`;
