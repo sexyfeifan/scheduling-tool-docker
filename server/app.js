@@ -10,6 +10,7 @@ const pinoHttp = require('pino-http');
 const { securityHeaders } = require('./middleware/securityHeaders');
 const { createRequireAdminPassword, createRequireEditAccess, csrfProtection } = require('./middleware/auth');
 const { createApiReadOnlyGuard } = require('./middleware/apiReadOnly');
+const { createWorkspaceAccess } = require('./middleware/workspaceAccess');
 const { createBackupRouter } = require('./routes/backup');
 const { createSchedulesRouter } = require('./routes/schedules');
 const { createSettingsRouter } = require('./routes/settings');
@@ -91,7 +92,11 @@ function createApp(options = {}) {
       methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
     }));
   }
-  app.use(express.json({ limit: '20mb' }));
+  app.use(express.json({ limit: '20mb', inflate: false }));
+  app.use(createWorkspaceAccess({
+    store, password: options.workspacePassword ?? process.env.WORKSPACE_PASSWORD ?? '',
+    username: options.workspaceUsername ?? process.env.WORKSPACE_USERNAME ?? 'admin'
+  }));
   app.use(securityHeaders);
   app.use(pinoHttp({
     logger,

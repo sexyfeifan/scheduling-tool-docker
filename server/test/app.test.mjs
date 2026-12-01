@@ -45,6 +45,20 @@ afterEach(async () => {
 // 这些集成测试会创建并销毁独立 SQLite 目录；显式串行可避免并行钩子
 // 清理到仍在请求中的上下文，从而造成随机 404/未持久化等假失败。
 describe.sequential('Scheduling Tool API', () => {
+  it('optionally protects the workspace without hiding public share or requiring passwords for every move', async () => {
+    const ctx = await createTempApp({ workspacePassword: 'workspace-test-password' });
+    cleanupTargets.push(ctx);
+    await request(ctx.app).get('/api/schedules').expect(401);
+    await request(ctx.app).get('/api/ready').expect(200);
+    await request(ctx.app).get('/api/schedules').auth('admin', 'wrong').expect(401);
+    await request(ctx.app).post('/api/settings/access').auth('admin', 'workspace-test-password')
+      .set('x-admin-password', 'admin-test').send({ shareEnabled: true, sharePath: 'canbox' }).expect(200);
+    await request(ctx.app).get('/canbox').expect(200);
+    await request(ctx.app).get('/api/share/bootstrap?path=canbox').expect(200);
+    await request(ctx.app).post('/api/schedules/projects').auth('admin', 'workspace-test-password')
+      .send({ date: '2026-12-01', project: { name: '工作区新增免二次确认' } }).expect(200);
+  });
+
   it('rejects moves into a full date without silently truncating projects', async () => {
     const ctx = await createTempApp();
     cleanupTargets.push(ctx);

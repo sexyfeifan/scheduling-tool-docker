@@ -12,7 +12,7 @@ const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
 const expected = release.productVersion;
 const checks = [
   [pkg.version === release.npmVersion, `server/package.json=${pkg.version}`],
-  [compose.includes(`scheduling-tool:${expected}`), 'docker-compose.yml'],
+  [compose.includes(`scheduling-tool:${release.publishedVersion || expected}`), 'docker-compose.yml'],
   [serviceWorker.includes(`scheduling-tool-v${expected}`), 'client/sw.js'],
   [readme.includes(`**v${expected}**`), 'README.md']
 ];

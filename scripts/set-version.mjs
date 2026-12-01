@@ -23,10 +23,11 @@ for (const file of ['server/package.json', 'server/package-lock.json']) {
   write(file, `${JSON.stringify(json, null, 2)}\n`);
 }
 
-write('docker-compose.yml', read('docker-compose.yml').replace(/scheduling-tool:\d+\.\d{2}/g, `scheduling-tool:${version}`));
+const published = release.publishedVersion || version;
+write('docker-compose.yml', read('docker-compose.yml').replace(/scheduling-tool:\d+\.\d{2}/g, `scheduling-tool:${published}`));
 write('client/sw.js', read('client/sw.js').replace(/scheduling-tool-v\d+\.\d{2}/g, `scheduling-tool-v${version}`));
 write('README.md', read('README.md')
-  .replace(/当前版本：\*\*v\d+\.\d{2}\*\*/, `当前版本：**v${version}**`)
-  .replace(/scheduling-tool:\d+\.\d{2}/g, `scheduling-tool:${version}`));
+  .replace(/^> 当前(?:版本|源码)：.*$/m, `> 当前源码：**v${version}**（本地开发，未发布镜像）| 已发布镜像：\`sexyfeifan/scheduling-tool:${published}\``));
+write('docs/API.md', read('docs/API.md').replace(/^> 版本：.*$/m, `> 版本：v${version}（本地开发）| Base URL: \`/api\``));
 
 console.log(`版本已更新为 v${version}`);

@@ -53,6 +53,9 @@ function validateRuntimeConfig(options = {}) {
   if (adminPassword.length < 12) {
     throw new Error('BACKUP_PASSWORD 至少需要 12 个字符');
   }
+  if (process.env.WORKSPACE_PASSWORD && process.env.WORKSPACE_PASSWORD.length < 12) {
+    throw new Error('WORKSPACE_PASSWORD 至少需要 12 个字符');
+  }
 }
 
 module.exports = {

@@ -1,12 +1,19 @@
 # 罐头场通告排期 — Docker 版本
 
-> 当前版本：**v3.72** | Docker Hub: `sexyfeifan/scheduling-tool:3.72`（AMD64 / ARM64）
+> 当前源码：**v3.73**（本地开发，未发布镜像）| 已发布镜像：`sexyfeifan/scheduling-tool:3.72`
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/sexyfeifan/scheduling-tool)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
 [![Docker Image Size](https://img.shields.io/docker/image-size/sexyfeifan/scheduling-tool/latest)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
 [![GitHub](https://img.shields.io/github/license/sexyfeifan/Scheduling-Tool-Docker)](https://github.com/sexyfeifan/Scheduling-Tool-Docker)
 
 ## 简介
+
+当前源码处于 v3.73–v3.80 顺序升级阶段，尚未发布新镜像。默认 Compose 保持已发布的 v3.72，
+不要将未发布源码版本直接当作 Docker Hub 标签拉取。本地构建时请使用 `version.json` 的源码版本。
+
+外网部署建议设置 `WORKSPACE_PASSWORD`（至少 12 位）和可选 `WORKSPACE_USERNAME`（默认 `admin`），
+并通过 HTTPS 访问。浏览器登录一次工作区后，新增、移动、图片导出仍无需重复确认；
+独立分享页继续使用原有可选令牌。留空保持原内网协作行为，不会强制修改既有部署。
 
 单用户共享排期管理系统，所有用户看到相同数据，支持实时同步。Docker 一键部署，适用于 NAS、云服务器等任何支持 Docker 的环境。
 
