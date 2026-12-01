@@ -1,0 +1,90 @@
+import { waitForCardIcons } from './cardIcons.js';
+
+export function planImageTiles(width, height, scale = 2) {
+    if (![width, height, scale].every(value => Number.isFinite(value) && value > 0)) throw new Error('导出尺寸无效');
+    const tileWidth = Math.min(Math.ceil(width), Math.floor(8192 / scale));
+    const tileHeight = Math.min(Math.ceil(height), Math.floor(8192 / scale), Math.floor(16000000 / (tileWidth * scale * scale)));
+    const count = Math.ceil(width / tileWidth) * Math.ceil(height / tileHeight);
+    if (count > 40) throw new Error('内容过多，请缩小日期范围后分批导出');
+    const tiles = [];
+    for (let y = 0; y < height; y += tileHeight) for (let x = 0; x < width; x += tileWidth) {
+        tiles.push({ x, y, width: Math.min(tileWidth, width - x), height: Math.min(tileHeight, height - y), scale });
+    }
+    return tiles;
+}
+
+export async function waitForExportReady(root) {
+    let timer;
+    try {
+        if (document.fonts?.ready) await Promise.race([document.fonts.ready,
+            new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('字体加载超时，请重试')), 8000); })]);
+        await waitForCardIcons(root);
+        if ([...root.querySelectorAll('img[data-card-icon]')].some(img => !img.complete || !img.naturalWidth)) {
+            throw new Error('部分图标未加载完成，请重试导出');
+        }
+    } finally { clearTimeout(timer); }
+}
+
+function cleanExportDocument(doc) {
+    doc.querySelectorAll('.card-more, .card-actions, .delete-btn, .copy-btn, .empty-add-btn, .add-btn').forEach(el => el.remove());
+    doc.querySelectorAll('*').forEach(el => {
+        el.style?.setProperty('animation', 'none', 'important');
+        el.style?.setProperty('transition', 'none', 'important');
+    });
+}
+
+export async function renderToCanvas(element, options = {}) {
+    if (!window.html2canvas) throw new Error('图片组件尚未加载，请稍后重试');
+    await waitForExportReady(element);
+    const width = options.width || Math.ceil(Math.max(element.scrollWidth, element.getBoundingClientRect().width));
+    const height = options.height || Math.ceil(Math.max(element.scrollHeight, element.getBoundingClientRect().height));
+    const scale = Math.min(options.scale || 2, 8192 / width, 8192 / height, Math.sqrt(16000000 / (width * height)));
+    if (scale < 0.5) throw new Error('图片过大，请减少日期范围或使用分段导出');
+    const originalOnClone = options.onclone;
+    return window.html2canvas(element, {
+        ...options, scale, useCORS: true, allowTaint: false, logging: false, removeContainer: true,
+        onclone: doc => { cleanExportDocument(doc); originalOnClone?.(doc); }
+    });
+}
+
+export async function captureImagePages(element, { backgroundColor = '#f8f8f0', scale = 2 } = {}) {
+    const host = document.createElement('div');
+    host.className = 'export-render-root';
+    host.style.cssText = `position:absolute;left:0;top:-100000px;background:${backgroundColor};overflow:hidden;`;
+    const clone = element.cloneNode(true);
+    const width = Math.ceil(Math.max(element.scrollWidth, element.getBoundingClientRect().width));
+    clone.style.width = `${width}px`; clone.style.maxWidth = 'none'; clone.style.margin = '0';
+    host.appendChild(clone); document.body.appendChild(host);
+    try {
+        await waitForExportReady(clone);
+        const height = Math.ceil(Math.max(clone.scrollHeight, clone.getBoundingClientRect().height));
+        const tiles = planImageTiles(width, height, scale);
+        const pages = [];
+        for (const tile of tiles) {
+            host.style.width = `${tile.width}px`; host.style.height = `${tile.height}px`;
+            clone.style.transform = `translate(${-tile.x}px, ${-tile.y}px)`;
+            clone.style.transformOrigin = 'top left';
+            const canvas = await renderToCanvas(host, { width: tile.width, height: tile.height, scale: tile.scale, backgroundColor });
+            pages.push({ url: canvas.toDataURL('image/png'), width: canvas.width, height: canvas.height, x: tile.x, y: tile.y });
+            canvas.width = 0; canvas.height = 0;
+        }
+        return pages;
+    } finally { host.remove(); }
+}
+
+export function showImagePages(pages, title) {
+    document.getElementById('image-pages-preview')?.remove();
+    const overlay = document.createElement('div'); overlay.id = 'image-pages-preview'; overlay.className = 'image-pages-preview';
+    overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-label', title);
+    const panel = document.createElement('div'); panel.className = 'image-pages-panel';
+    const heading = document.createElement('h2'); heading.textContent = `${title} · ${pages.length} 张图片`; panel.appendChild(heading);
+    const close = document.createElement('button'); close.className = 'btn'; close.textContent = '关闭预览'; close.onclick = () => overlay.remove(); panel.appendChild(close);
+    pages.forEach((page, index) => {
+        const image = document.createElement('img'); image.src = page.url; image.alt = `${title} 第 ${index + 1} 张`;
+        const link = document.createElement('a'); link.className = 'btn'; link.textContent = `下载第 ${index + 1} 张 (${page.width}×${page.height})`;
+        link.href = page.url; link.download = `${title}_${new Date().toISOString().slice(0, 10)}_${index + 1}.png`;
+        panel.append(image, link);
+    });
+    overlay.appendChild(panel); document.body.appendChild(overlay); close.focus();
+    overlay.addEventListener('keydown', event => { if (event.key === 'Escape') overlay.remove(); });
+}

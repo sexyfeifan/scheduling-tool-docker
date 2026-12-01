@@ -1,6 +1,6 @@
 # 罐头场通告排期 — Docker 版本
 
-> 当前源码：**v3.75**（本地开发，未发布镜像）| 已发布镜像：`sexyfeifan/scheduling-tool:3.72`
+> 当前源码：**v3.76**（本地开发，未发布镜像）| 已发布镜像：`sexyfeifan/scheduling-tool:3.72`
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/sexyfeifan/scheduling-tool)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
 [![Docker Image Size](https://img.shields.io/docker/image-size/sexyfeifan/scheduling-tool/latest)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)

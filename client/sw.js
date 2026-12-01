@@ -3,7 +3,7 @@
  * v3.22: 静态资源改为网络优先，确保更新及时生效
  */
 
-const CACHE_NAME = 'scheduling-tool-v3.75';
+const CACHE_NAME = 'scheduling-tool-v3.76';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -21,6 +21,7 @@ const STATIC_ASSETS = [
   '/css/viewSwitcher.css',
   '/css/product-ui.css',
   '/css/readonly.css',
+  '/css/export.css',
   '/css/animal-island-components.css',
   '/css/animal-island-forms.css',
   '/css/animal-island-icons.css',
@@ -29,6 +30,7 @@ const STATIC_ASSETS = [
   '/js/vendor/html2canvas.min.js',
   '/js/modules/api.js',
   '/js/modules/loadState.js',
+  '/js/modules/exportImage.js',
   '/js/modules/date.js',
   '/js/modules/filters.js',
   '/js/modules/undo.js',

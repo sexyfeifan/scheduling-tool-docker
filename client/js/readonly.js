@@ -2,6 +2,7 @@ import { escapeHtml, formatDate, getMonday } from './modules/utils.js';
 import { renderProjectCardIcons, waitForCardIcons } from './modules/cardIcons.js';
 import { getStoredRoleValue } from './modules/formValues.js';
 import { getProjectPeople } from '../../shared/personnel.mjs';
+import { captureImagePages, showImagePages } from './modules/exportImage.js';
 
 const DEFAULT_ROLE_CATEGORIES = [
     { key: 'director', label: '导演' },
@@ -508,21 +509,9 @@ async function exportCurrentView() {
         elements.root.style.overflow = 'visible';
         await waitForCardIcons(target);
         const baseScale = window.innerWidth <= 720 ? 1.4 : 2;
-        const exportScale = Math.min(baseScale, Math.max(1, 8192 / exportWidth));
-        const canvas = await window.html2canvas(target, {
-            scale: exportScale,
-            useCORS: true,
-            backgroundColor: '#f4f0e7',
-            logging: false,
-            foreignObjectRendering: false,
-            width: exportWidth,
-            windowWidth: exportWidth
-        });
-        const link = document.createElement('a');
-        link.download = `只读排期_${state.activeView}_${formatDate(state.anchorDate)}.png`;
-        link.href = canvas.toDataURL('image/png');
-        link.click();
-        showToast('当前视图图片已生成');
+        const pages = await captureImagePages(target, { scale: baseScale, backgroundColor: '#f4f0e7' });
+        showImagePages(pages, `只读排期_${state.activeView}`);
+        showToast('当前视图图片已生成，可逐张下载');
     } catch (error) {
         console.error('只读排期导出失败:', error);
         showToast('图片生成失败，请使用打印功能');

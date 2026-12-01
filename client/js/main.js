@@ -1,5 +1,6 @@
 import { createApiClient } from './modules/api.js';
 import { createLoadCoordinator } from './modules/loadState.js';
+import { renderToCanvas as html2canvas, captureImagePages, showImagePages } from './modules/exportImage.js';
 import { getMonday, formatDate, formatMonthDay, getWeekDates, getWeekNumber } from './modules/date.js';
 import { createDefaultFilters, matchesProjectFilters } from './modules/filters.js';
 import { createUndoManager } from './modules/undo.js';
@@ -4838,35 +4839,12 @@ async function exportViewAsImage(elementId, title) {
     document.body.appendChild(wrapper);
     await waitForCardIcons(wrapper);
 
-    const w = Math.max(wrapper.scrollWidth + 80, 1200);
-    html2canvas(wrapper, { scale: 2, useCORS: true, backgroundColor: '#f8f8f0', logging: false, allowTaint: true, windowWidth: w + 100, width: w }).then(canvas => {
-        lastExportDataUrl = canvas.toDataURL('image/png');
-        lastExportFileName = `${title}_${formatDate(new Date())}.png`;
-
-        const previewEl = document.getElementById('export-canvas');
-        if (previewEl) {
-            previewEl.style.display = 'block';
-            const maxW = 600;
-            const ratio = maxW / canvas.width;
-            previewEl.width = Math.round(canvas.width * ratio);
-            previewEl.height = Math.round(canvas.height * ratio);
-            const ctx = previewEl.getContext('2d');
-            ctx.drawImage(canvas, 0, 0, previewEl.width, previewEl.height);
-        }
-
-        const downloadBtn = document.getElementById('download-image');
-        const openBtn = document.getElementById('open-in-new-tab');
-        if (downloadBtn) { downloadBtn.disabled = false; downloadBtn.textContent = '下载图片'; }
-        if (openBtn) { openBtn.disabled = false; openBtn.textContent = '在新标签页打开'; }
-
-        const exportModal = document.getElementById('export-modal');
-        if (exportModal) exportModal.style.display = 'block';
-        showToast('预览已生成', 'success');
-    }).catch(() => {
-        showToast('图片生成失败', 'error');
-    }).finally(() => {
-        if (wrapper.parentNode) document.body.removeChild(wrapper);
-    });
+    try {
+        const pages = await captureImagePages(wrapper);
+        showImagePages(pages, title);
+        showToast('预览已生成，可逐张下载', 'success');
+    } catch (error) { showToast(error.message || '图片生成失败', 'error'); }
+    finally { wrapper.remove(); }
 }
 
 function exportWeekViewAsImage() {

@@ -1,0 +1,5 @@
+.image-pages-preview { position: fixed; inset: 0; z-index: 20000; background: rgba(50, 45, 35, .45); overflow: auto; padding: 24px; }
+.image-pages-panel { max-width: 1000px; margin: auto; padding: 24px; background: #f8f8f0; color: #794f27; border-radius: 24px; }
+.image-pages-panel img { display: block; max-width: 100%; height: auto; margin: 20px 0 8px; border: 1px solid #d8d1c3; border-radius: 8px; }
+.image-pages-panel a { display: inline-block; margin-bottom: 20px; background: #19c8b9; padding: 10px 16px; border-radius: 18px; color: #fff; text-decoration: none; }
+@media (max-width: 720px) { .image-pages-preview { padding: 8px; } .image-pages-panel { padding: 14px; } }

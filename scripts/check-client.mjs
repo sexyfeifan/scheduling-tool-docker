@@ -94,7 +94,7 @@ if (!readonlyStyles.includes('repeat(var(--days), 140px)') || !readonlyStyles.in
 if (!readonlyStyles.includes('-webkit-line-clamp: 2')) {
   failures.push('只读人员排期长项目名未启用两行展示');
 }
-if (!readonlySource.includes('8192 / exportWidth')) {
+if (!readonlySource.includes('captureImagePages(target')) {
   failures.push('超宽只读视图导出未限制渲染倍率');
 }
 
