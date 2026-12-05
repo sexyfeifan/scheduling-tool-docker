@@ -1,6 +1,6 @@
 # 罐头场通告排期 — Docker 版本
 
-> 当前源码：**v3.81**（本地开发，未发布镜像）| 已发布镜像：`sexyfeifan/scheduling-tool:3.72`
+> 当前源码：**v3.81** | 已发布镜像：`sexyfeifan/scheduling-tool:3.81`（AMD64 / ARM64）
 
 拍摄通告、人员调度和制作进度的 Docker 工作区，适合制片团队在 NAS 或服务器上共享排期。
 
@@ -13,7 +13,7 @@
 | 版本 | 来源 | 使用方式 |
 | --- | --- | --- |
 | 源码 **v3.81** | `codex/stabilization-v3.81`，本地版本标签 `v3.81` | 修复并发撤销、人员文本安全、只读刷新/搜索及超过一年历史的人员维护；保留 v3.80 全部功能，使用 `docker-compose.dev.yml` 隔离验收。 |
-| 公开 Docker 镜像 **3.72** | `sexyfeifan/scheduling-tool:3.72`，Linux amd64 / arm64 | 使用默认 `docker-compose.yml`。v3.81 按要求暂不上传镜像；`latest` 于 2026-12-05 核验仍指向 3.72。 |
+| 公开 Docker 镜像 **3.81** | `sexyfeifan/scheduling-tool:3.81`，Linux amd64 / arm64 | 2026-12-06 已上传并分别回拉启动验证；`latest` 指向同一摘要，默认 `docker-compose.yml` 已更新。 |
 
 源码和默认部署版本见 [version.json](version.json)。功能列表包含当前源码能力，新增功能和本地验收见 [CHANGELOG.md](CHANGELOG.md)，公开镜像见 [Docker Hub](https://hub.docker.com/r/sexyfeifan/scheduling-tool/tags)。
 
@@ -121,7 +121,7 @@ mkdir -p scheduling-tool && cd scheduling-tool
 cat > docker-compose.yml << 'EOF'
 services:
   scheduling-tool:
-    image: sexyfeifan/scheduling-tool:3.72
+    image: sexyfeifan/scheduling-tool:3.81
     container_name: scheduling-tool
     user: "0:0"
     ports:
@@ -152,7 +152,7 @@ cat > .env << 'EOF'
 BACKUP_PASSWORD=replace-with-a-strong-admin-password
 EOF
 
-# 启动已发布的 v3.72 镜像
+# 启动已发布的 v3.81 镜像
 docker compose up -d
 
 # 访问 http://localhost:3000
@@ -177,10 +177,10 @@ v3.62 起为兼容旧版本由 root 创建的 `data/` 与 `backups/` 目录，�
 本地不使用 Docker 时，请使用 Node.js 22（与镜像一致），在 `server/` 执行 `npm ci` 后启动。
 切换 Node.js 主版本后需重新安装依赖，避免 SQLite 原生模块版本不匹配。
 
-### 更新到已发布的 3.72
+### 更新到已发布的 3.81
 
-v3.72 已上传 Docker Hub，`3.72` 与 `latest` 标签指向同一多架构镜像。
-将 Compose 中的镜像标签设为 `3.72` 后执行以下操作；升级前请另存完整数据备份，保留原有 `data/`、`backups/` 挂载和管理员密码。
+v3.81 已上传 Docker Hub，`3.81` 与 `latest` 标签指向同一多架构镜像。
+将 Compose 中的镜像标签设为 `3.81` 后执行以下操作；升级前请另存完整数据备份，保留原有 `data/`、`backups/` 挂载和管理员密码。
 
 ```bash
 docker compose pull && docker compose up -d
