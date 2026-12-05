@@ -5,6 +5,7 @@ import { getProjectPeople } from '../../shared/personnel.mjs';
 import { captureImagePages, showImagePages } from './modules/exportImage.js';
 import { getProjectWorkflow, workflowSummary } from '../../shared/workflow.mjs';
 import { timelineEntries, timelineHtml } from './modules/timelineView.js';
+import { createLoadCoordinator } from './modules/loadState.js';
 
 const DEFAULT_ROLE_CATEGORIES = [
     { key: 'director', label: '导演' },
@@ -62,7 +63,39 @@ const sharePath = window.location.pathname.replace(/^\/+|\/+$/g, '');
 const shareToken = new URLSearchParams(window.location.search).get('token') || '';
 let eventSource = null;
 let refreshTimer = null;
+let searchTimer = null;
 let toastTimer = null;
+
+const dataLoader = createLoadCoordinator({
+    async request() {
+        const response = await fetch(`/api/share/bootstrap?${shareQuery()}`, {
+            headers: { Accept: 'application/json' }, cache: 'no-store'
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.message || '无法读取分享排期');
+        return payload;
+    },
+    onData(payload) {
+        state.schedules = payload.schedules || {};
+        state.settings = payload.settings || {};
+        state.version = payload.version || '';
+        state.generatedAt = payload.generatedAt || new Date().toISOString();
+        state.loaded = true;
+        elements.version.textContent = state.version ? `v${state.version} · 独立只读工作台` : '独立只读工作台';
+        elements.lastUpdated.textContent = `最后同步：${new Date(state.generatedAt).toLocaleString('zh-CN', { hour12: false })}`;
+        render();
+        if (!eventSource) connectEvents();
+    },
+    onStatus(status, error) {
+        elements.refreshButton.classList.toggle('loading', status === 'loading');
+        elements.board.setAttribute('aria-busy', String(status === 'loading'));
+        if (status === 'fresh') setConnection('实时同步', 'online');
+        if (status === 'error') {
+            if (!state.loaded) showAccessError(error);
+            else { setConnection('同步中断', 'offline'); showToast(error.message || '刷新失败'); }
+        }
+    }
+});
 
 function startOfDay(date) {
     return new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -446,37 +479,9 @@ function showAccessError(error) {
 }
 
 async function loadData({ silent = false } = {}) {
-    if (!silent) {
-        elements.refreshButton.classList.add('loading');
-        elements.board.setAttribute('aria-busy', 'true');
-    }
-    try {
-        const response = await fetch(`/api/share/bootstrap?${shareQuery()}`, {
-            headers: { Accept: 'application/json' },
-            cache: 'no-store'
-        });
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(payload.message || '无法读取分享排期');
-
-        state.schedules = payload.schedules || {};
-        state.settings = payload.settings || {};
-        state.version = payload.version || '';
-        state.generatedAt = payload.generatedAt || new Date().toISOString();
-        state.loaded = true;
-        elements.version.textContent = state.version ? `v${state.version} · 独立只读工作台` : '独立只读工作台';
-        elements.lastUpdated.textContent = `最后同步：${new Date(state.generatedAt).toLocaleString('zh-CN', { hour12: false })}`;
-        setConnection('实时同步', 'online');
-        render();
-        if (!silent) showToast('排期已更新');
-    } catch (error) {
-        if (!state.loaded) showAccessError(error);
-        else {
-            setConnection('同步中断', 'offline');
-            showToast(error.message || '刷新失败');
-        }
-    } finally {
-        elements.refreshButton.classList.remove('loading');
-    }
+    const loaded = await dataLoader.load();
+    if (loaded && !silent) showToast('排期已更新');
+    return loaded;
 }
 
 function connectEvents() {
@@ -484,6 +489,7 @@ function connectEvents() {
     eventSource = new EventSource(`/api/share/events?${shareQuery()}`);
     eventSource.onopen = () => setConnection('实时同步', 'online');
     eventSource.onmessage = () => {
+        dataLoader.invalidate();
         clearTimeout(refreshTimer);
         refreshTimer = setTimeout(() => loadData({ silent: true }), 180);
     };
@@ -558,8 +564,8 @@ function setupInteractions() {
         render();
     });
     elements.search.addEventListener('input', () => {
-        clearTimeout(refreshTimer);
-        refreshTimer = setTimeout(() => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => {
             state.search = elements.search.value.trim();
             state.timelinePage = 0;
             render();
@@ -589,6 +595,4 @@ function setupInteractions() {
 }
 
 setupInteractions();
-loadData().then(() => {
-    if (state.loaded) connectEvents();
-});
+loadData();

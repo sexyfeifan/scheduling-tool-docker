@@ -3,6 +3,7 @@ const { isDeepStrictEqual } = require('node:util');
 
 const { generateId, isValidDateString, normalizeProject, normalizeProjects } = require('../utils/normalize');
 const { addHistoryRecord } = require('../utils/historyHelper');
+const { maintainPersonnel } = require('../services/personnelMaintenance');
 
 function createSchedulesRouter({ store, sendUpdateToClients, requireEditAccess }) {
   const router = express.Router();
@@ -75,6 +76,18 @@ function createSchedulesRouter({ store, sendUpdateToClients, requireEditAccess }
     const schedules = {};
     store.readSchedules().forEach(item => { schedules[item.date] = item.projects; });
     res.json({ message: '保存成功', schedules });
+  });
+
+  router.post('/personnel', requireEditAccess, (req, res, next) => {
+    try {
+      const result = maintainPersonnel(store, req.body, req);
+      if (result.affectedProjects || result.optionsChanged) sendUpdateToClients({ type: 'batch', action: 'personnel', affected: result.affectedProjects });
+      if (result.optionsChanged) sendUpdateToClients({ type: 'settingsUpdate', settings: store.readSettings() });
+      res.json(result);
+    } catch (error) {
+      if (error.status === 400) return res.status(400).json({ message: error.message });
+      next(error);
+    }
   });
 
   router.get('/', (req, res) => {

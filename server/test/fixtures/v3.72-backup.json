@@ -1,0 +1,249 @@
+{
+  "format": "scheduling-tool-backup",
+  "backupFormatVersion": 2,
+  "dataSchemaVersion": 3,
+  "sourceAppVersion": "3.72",
+  "createdAt": "2026-12-05T04:00:00.000Z",
+  "reason": "synthetic-compatibility-fixture",
+  "manifest": {
+    "schedulesCount": 1,
+    "projectsCount": 1,
+    "templatesCount": 1,
+    "historyCount": 1,
+    "sha256": "bdf1ba8ea72cfd328f2a7f0beb599eb3bf12c5b065609c9c4e29106b296724ce"
+  },
+  "data": {
+    "settings": {
+      "projectTypes": [
+        "平面",
+        "视频",
+        "直播",
+        "试做",
+        "特殊"
+      ],
+      "typeColors": {
+        "平面": "#10B981",
+        "视频": "#EC4899",
+        "直播": "#3B82F6",
+        "试做": "#8B5CF6",
+        "特殊": "#FF8C00"
+      },
+      "platforms": [
+        "微博",
+        "B站",
+        "抖音",
+        "小红书",
+        "视频号"
+      ],
+      "roleCategories": [
+        {
+          "key": "location",
+          "label": "拍摄地",
+          "type": "radio",
+          "optionsKey": "commonLocations"
+        },
+        {
+          "key": "director",
+          "label": "导演",
+          "type": "checkbox",
+          "optionsKey": "commonDirectors"
+        },
+        {
+          "key": "photographer",
+          "label": "摄影师",
+          "type": "checkbox",
+          "optionsKey": "commonPhotographers"
+        },
+        {
+          "key": "production",
+          "label": "制片",
+          "type": "checkbox",
+          "optionsKey": "commonProductionFacilities"
+        },
+        {
+          "key": "rd",
+          "label": "研发",
+          "type": "checkbox",
+          "optionsKey": "commonRdFacilities"
+        },
+        {
+          "key": "operational",
+          "label": "运营",
+          "type": "checkbox",
+          "optionsKey": "commonOperationalFacilities"
+        },
+        {
+          "key": "audio",
+          "label": "录音",
+          "type": "checkbox",
+          "optionsKey": "commonAudioFacilities"
+        },
+        {
+          "key": "business",
+          "label": "商务",
+          "type": "checkbox",
+          "optionsKey": "commonBusinessFacilities"
+        },
+        {
+          "key": "makeup",
+          "label": "化妆",
+          "type": "checkbox",
+          "optionsKey": "commonCustom_makeup"
+        }
+      ],
+      "commonLocations": [],
+      "commonDirectors": [
+        "测试导演甲",
+        "测试导演乙"
+      ],
+      "commonPhotographers": [],
+      "commonProductionFacilities": [],
+      "commonRdFacilities": [],
+      "commonOperationalFacilities": [],
+      "commonAudioFacilities": [],
+      "commonBusinessFacilities": [],
+      "customRoleOptions": {
+        "makeup": [
+          "测试化妆"
+        ]
+      },
+      "projectTemplates": [
+        {
+          "id": "fixture_template",
+          "name": "兼容模板",
+          "defaults": {
+            "name": "",
+            "location": "",
+            "director": "测试导演甲",
+            "photographer": "",
+            "production": "",
+            "rd": "",
+            "operational": "",
+            "audio": "",
+            "business": "",
+            "type": "视频",
+            "startTime": "",
+            "laodao": false,
+            "isAdvertiser": false,
+            "advertiserNo": "",
+            "status": "待确认",
+            "platforms": [],
+            "orientations": [],
+            "customFields": {
+              "makeup": "测试化妆"
+            },
+            "legacyFields": {
+              "extension": {
+                "retained": true
+              }
+            }
+          }
+        }
+      ],
+      "access": {
+        "editPasswordHash": "",
+        "shareEnabled": true,
+        "shareToken": "fixture-share-token",
+        "sharePath": "canbox"
+      },
+      "webhook": {
+        "enabled": false,
+        "url": "https://example.invalid/fixture",
+        "platform": "custom",
+        "dailyTemplate": "测试模板\n第二行",
+        "weeklyTemplate": ""
+      },
+      "apiReadOnly": false
+    },
+    "schedules": [
+      {
+        "id": "fixture_day",
+        "date": "2026-12-05",
+        "projects": [
+          {
+            "id": "fixture_project",
+            "name": "兼容验收项目",
+            "location": "测试场地",
+            "director": "测试导演甲、测试导演乙",
+            "photographer": "测试摄影",
+            "production": "测试制片",
+            "rd": "",
+            "operational": "",
+            "audio": "",
+            "business": "",
+            "type": "视频",
+            "startTime": "23:00",
+            "laodao": false,
+            "isAdvertiser": true,
+            "advertiserNo": "fixture-001",
+            "status": "已确认",
+            "platforms": [
+              "微博",
+              "抖音",
+              "B站",
+              "小红书",
+              "视频号"
+            ],
+            "orientations": [
+              "横屏",
+              "竖屏"
+            ],
+            "customFields": {
+              "makeup": "测试化妆",
+              "note": "保留自定义字段"
+            },
+            "legacyFields": {
+              "opaque": {
+                "list": [
+                  1,
+                  true,
+                  null,
+                  "保留未知数据"
+                ],
+                "nested": {
+                  "future": "完整保留"
+                }
+              },
+              "endTime": "01:00",
+              "workflow": {
+                "schemaVersion": 1,
+                "owner": "测试负责人",
+                "dueDate": "2026-12-10",
+                "nodes": [
+                  {
+                    "id": "fixture_node",
+                    "title": "历史制作节点",
+                    "status": "doing",
+                    "extra": {
+                      "preserved": [
+                        1,
+                        "测试"
+                      ]
+                    }
+                  }
+                ],
+                "extension": {
+                  "future": true
+                }
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "history": [
+      {
+        "id": 7,
+        "ts": "2026-12-05T04:00:00.000Z",
+        "action": "兼容测试操作",
+        "date": "2026-12-05",
+        "detail": "历史详情\n第二行",
+        "before_json": "{\"old\":\"旧值\"}",
+        "after_json": "{\"new\":\"新值\"}",
+        "category": "schedule",
+        "ip": "127.0.0.1",
+        "user_agent": "compat-fixture"
+      }
+    ]
+  }
+}

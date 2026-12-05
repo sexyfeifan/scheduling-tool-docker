@@ -24,8 +24,15 @@
 3. 执行 `./scripts/release-check.sh`。
 4. 用 `node scripts/verify-backups.mjs <备份文件或目录>` 做真实恢复演练。
 5. 提交并创建注解标签。
-6. 先构建和运行单架构本地镜像，再推送 AMD64/ARM64 多架构镜像。
-7. 检查远端 manifest、镜像摘要、健康检查和就绪检查。
+6. 验收完成后，将同一提交和版本注解标签同步推送到 GitHub（`origin`）与 Forgejo（`forgejo`）；两端不可出现同号异码。
+7. 正式发布时，先构建和运行本地镜像，再推送 Docker Hub 的 AMD64/ARM64 多架构版本镜像；两种架构均通过远端验证后再更新 `latest`。
+8. 检查两个代码仓库的提交/标签，以及 Docker Hub manifest、镜像摘要、健康检查和就绪检查，记录每个目标的实际结果。部分失败时如实记录并补齐，不报告三端已同步。
+
+用户明确要求“先不上传镜像”时，仅同步两个代码仓库，保留 `publishedVersion` 与默认 Compose 的已发布标签。v3.81 当前属于此情况：源码升级到 3.81，Docker Hub 暂不上传，默认部署仍为 3.72。
+
+提交并创建注解标签后，执行 `bash scripts/sync-code-remotes.sh` 同步两个代码仓库；`--verify-only` 只核对远端分支和标签对象。脚本不强推、不合并 main，任一目标失败即返回失败。本地镜像发布脚本在上传前也会执行这一步。
+
+运行 `node scripts/verify-release-compatibility.mjs` 可从本地 v3.72/v3.80 标签提取真实旧版本代码，以虚构项目生成已填充数据库和备份，在隔离目录验证升级及恢复，不读取生产业务数据。需要为 Node.js 22 安装依赖并具有对应历史标签。
 
 ## 回退
 

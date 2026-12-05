@@ -137,6 +137,11 @@ export function createApiClient({
             rememberSchedules(result.schedules, true);
             return result;
         },
+        maintainPersonnel: async (payload) => {
+            const result = await request('/schedules/personnel', { method: 'POST', body: JSON.stringify(payload) });
+            rememberSchedules(result.schedules, true);
+            return result;
+        },
         createScheduleProject: async (payload) => {
             const result = await request('/schedules/projects', { method: 'POST', body: JSON.stringify(payload) });
             rememberSchedules({ [payload.date]: result.projects });

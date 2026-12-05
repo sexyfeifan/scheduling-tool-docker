@@ -1,7 +1,7 @@
 # 罐头场通告排期系统 — API 文档
 
-> 版本：v3.80（本地开发）| Base URL: `/api`
-> 更新日期：2026-12-01
+> 版本：v3.81（本地开发）| Base URL: `/api`
+> 更新日期：2026-12-06
 
 ---
 
@@ -93,6 +93,24 @@
 ---
 
 ## 排期
+
+### POST /api/schedules/personnel
+
+人员历史改名或交接，需要编辑密码，并遵守 API 写入保护。以小请求描述操作，不上传全部历史排期，不受 `/schedules/dates` 的 366 日期限制。
+
+```json
+{
+  "action": "rename",
+  "source": { "name": "原姓名", "roleKey": "director" },
+  "target": { "name": "新姓名" }
+}
+```
+
+改名的 `source.roleKey` 可设为 `null`，表示所有已配置职能及标准职能。`action: "transfer"` 时，来源和目标都必须提供有效 `roleKey`，支持跨职能交接。改名同时更新常用人员选项；交接保留其他成员。
+
+服务端在同一个立即事务中读取当前排期并更新所有受影响日期、设置和操作记录，任一排期或设置写入失败则回滚。项目 ID、制作流程及未知字段继续保留。响应包含 `affectedProjects`、`affectedFields`、`optionsChanged` 和当前完整 `schedules`。
+
+无效参数返回 `400`；认证失败返回 `401`；维护模式返回 `403`。原有日期保存与备份接口继续兼容。
 
 ### GET /api/schedules
 

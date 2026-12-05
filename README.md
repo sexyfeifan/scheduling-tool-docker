@@ -1,6 +1,8 @@
 # 罐头场通告排期 — Docker 版本
 
-> 当前源码：**v3.80**（本地开发，未发布镜像）| 已发布镜像：`sexyfeifan/scheduling-tool:3.72`
+> 当前源码：**v3.81**（本地开发，未发布镜像）| 已发布镜像：`sexyfeifan/scheduling-tool:3.72`
+
+拍摄通告、人员调度和制作进度的 Docker 工作区，适合制片团队在 NAS 或服务器上共享排期。
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/sexyfeifan/scheduling-tool)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
 [![Docker Image Size](https://img.shields.io/docker/image-size/sexyfeifan/scheduling-tool/latest)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
@@ -8,10 +10,14 @@
 
 ## 简介
 
-当前源码已完成 v3.73–v3.80 顺序升级及本地验收，尚未发布新镜像。默认 Compose 保持已发布的 v3.72，
-不要将未发布源码版本直接当作 Docker Hub 标签拉取。本地构建时请使用 `version.json` 的源码版本。
+| 版本 | 来源 | 使用方式 |
+| --- | --- | --- |
+| 源码 **v3.81** | `codex/stabilization-v3.81`，本地版本标签 `v3.81` | 修复并发撤销、人员文本安全、只读刷新/搜索及超过一年历史的人员维护；保留 v3.80 全部功能，使用 `docker-compose.dev.yml` 隔离验收。 |
+| 公开 Docker 镜像 **3.72** | `sexyfeifan/scheduling-tool:3.72`，Linux amd64 / arm64 | 使用默认 `docker-compose.yml`。v3.81 按要求暂不上传镜像；`latest` 于 2026-12-05 核验仍指向 3.72。 |
 
-外网部署建议设置 `WORKSPACE_PASSWORD`（至少 12 位）和可选 `WORKSPACE_USERNAME`（默认 `admin`），
+源码和默认部署版本见 [version.json](version.json)。功能列表包含当前源码能力，新增功能和本地验收见 [CHANGELOG.md](CHANGELOG.md)，公开镜像见 [Docker Hub](https://hub.docker.com/r/sexyfeifan/scheduling-tool/tags)。
+
+从源码部署到外网时，建议设置 `WORKSPACE_PASSWORD`（至少 12 位）和可选 `WORKSPACE_USERNAME`（默认 `admin`），
 并通过 HTTPS 访问。浏览器登录一次工作区后，新增、移动、图片导出仍无需重复确认；
 独立分享页继续使用原有可选令牌。留空保持原内网协作行为，不会强制修改既有部署。
 
@@ -154,12 +160,11 @@ docker compose up -d
 
 ### 从源码构建
 
-```bash
-git clone https://github.com/sexyfeifan/Scheduling-Tool-Docker.git
-cd Scheduling-Tool-Docker
+先打开上述 v3.81 分支的本地检出，在含 `docker-compose.dev.yml` 的项目根目录运行：
 
+```bash
 # 必填：复制配置并设置至少 12 位管理员密码
-cp .env.example .env
+cp -n .env.example .env
 
 # 独立开发环境：本地构建，不上传，不挂载现有生产数据
 docker compose -f docker-compose.dev.yml up -d --build
@@ -172,7 +177,7 @@ v3.62 起为兼容旧版本由 root 创建的 `data/` 与 `backups/` 目录，�
 本地不使用 Docker 时，请使用 Node.js 22（与镜像一致），在 `server/` 执行 `npm ci` 后启动。
 切换 Node.js 主版本后需重新安装依赖，避免 SQLite 原生模块版本不匹配。
 
-### 更新到最新版本
+### 更新到已发布的 3.72
 
 v3.72 已上传 Docker Hub，`3.72` 与 `latest` 标签指向同一多架构镜像。
 将 Compose 中的镜像标签设为 `3.72` 后执行以下操作；升级前请另存完整数据备份，保留原有 `data/`、`backups/` 挂载和管理员密码。
@@ -188,8 +193,10 @@ docker compose pull && docker compose up -d
 docker compose -f docker-compose.dev.yml up -d --build
 
 # 只有明确批准发布时执行；版本须与 version.json 一致，运行质量门禁
-DOCKERHUB_NAMESPACE=sexyfeifan VERSION=3.80 bash scripts/docker-build-push.sh
+DOCKERHUB_NAMESPACE=sexyfeifan VERSION=3.81 bash scripts/docker-build-push.sh
 ```
+
+部署、API 和兼容性说明见 [部署指南](DEPLOYMENT_GUIDE.md)、[API 文档](docs/API.md)和[版本策略](VERSIONING.md)。数据结构版本为 3，备份格式为 2，更新前先备份现有数据。
 
 ---
 

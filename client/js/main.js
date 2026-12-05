@@ -3,12 +3,13 @@ import { createLoadCoordinator } from './modules/loadState.js';
 import { renderNoticeModal } from './modules/noticeView.js';
 import { renderProjectConflict } from './modules/conflictDialog.js';
 import { createWorkflowEditor } from './modules/workflowEditor.js';
+import { getPersonnelChoices, renderPersonnelChoices } from './modules/personnelManagement.js';
 import { workflowSummary } from '../../shared/workflow.mjs';
 import { getProjectPeople } from '../../shared/personnel.mjs';
 import { renderToCanvas as html2canvas, captureImagePages, showImagePages } from './modules/exportImage.js';
 import { getMonday, formatDate, formatMonthDay, getWeekDates, getWeekNumber } from './modules/date.js';
 import { createDefaultFilters, matchesProjectFilters } from './modules/filters.js';
-import { createUndoManager } from './modules/undo.js';
+import { createUndoManager, createUndoSnapshot } from './modules/undo.js';
 import { initViewSwitcher, switchView } from './modules/viewSwitcher.js';
 import { icons } from './modules/animal-icons.js';
 import { createMonthViewModule } from './modules/monthView.js';
@@ -414,24 +415,21 @@ function collectDatesFromStates(...states) {
     return [...new Set(states.flatMap((state) => Object.keys(state || {})))];
 }
 
-async function syncScheduleDates(dateList, expectedState) {
+async function syncScheduleDates(dateList, expectedState, targetState) {
     const uniqueDates = [...new Set((dateList || []).filter(Boolean))];
     if (!uniqueDates.length) return;
     const changes = uniqueDates.map(date => ({
         date,
-        projects: JSON.parse(JSON.stringify(scheduleData[date] || [])),
+        projects: JSON.parse(JSON.stringify(targetState[date] || [])),
         expectedProjects: expectedState[date] || []
     }));
     const result = await withEditAccess(() => apiClient.saveScheduleDates(changes));
     scheduleData = result.schedules;
 }
 
-function pushUndoSnapshot(label, beforeState, afterState) {
-    undoManager.push({
-        label,
-        before: beforeState,
-        after: afterState
-    });
+function pushUndoSnapshot(label, beforeState, afterState, dates) {
+    const snapshot = createUndoSnapshot(label, beforeState, afterState, dates);
+    if (snapshot) undoManager.push(snapshot);
     updateUndoButton();
 }
 
@@ -442,14 +440,11 @@ async function undoLastChange() {
         return;
     }
 
-    const current = cloneScheduleState();
     const changedDates = collectDatesFromStates(snapshot.before, snapshot.after)
         .filter(date => JSON.stringify(snapshot.before[date] || []) !== JSON.stringify(snapshot.after[date] || []));
-    scheduleData = JSON.parse(JSON.stringify(snapshot.before));
     try {
-        await syncScheduleDates(changedDates, snapshot.after);
+        await syncScheduleDates(changedDates, snapshot.after, snapshot.before);
     } catch (error) {
-        scheduleData = current;
         undoManager.push(snapshot);
         updateUndoButton();
         throw error;
@@ -2522,7 +2517,8 @@ async function saveProject() {
         // 关闭模态框并重新渲染
         projectModal.style.display = 'none';
         document.getElementById('project-save-status').textContent = '已保存';
-        pushUndoSnapshot(currentEditingProject ? '编辑项目' : '新增项目', undoBefore, scheduleData);
+        pushUndoSnapshot(currentEditingProject ? '编辑项目' : '新增项目', undoBefore, scheduleData,
+            [projectDate, ...(currentEditingProject ? [currentEditingProject.date] : [])]);
         renderSchedule();
 
         // 项目组同步检查
@@ -2661,7 +2657,7 @@ async function applySyncToSelected(changes, indices) {
         scheduleData = result.schedules;
         const undoBefore = cloneScheduleState();
         changedDates.forEach(date => { undoBefore[date] = beforeState[date]; });
-        pushUndoSnapshot('同步项目组', undoBefore, cloneScheduleState());
+        pushUndoSnapshot('同步项目组', undoBefore, cloneScheduleState(), [...changedDates]);
         renderSchedule();
         showToast(`已同步 ${entries.length} 个日程`, 'success');
     } catch (error) {
@@ -3053,7 +3049,8 @@ async function showConflictModal() {
                     const result = await withEditAccess(() => apiClient.batchSchedules({ action: 'delete', projectIds: [projectId] }));
                     if (result.schedules) {
                         scheduleData = result.schedules;
-                        pushUndoSnapshot('删除冲突项目', result.beforeSchedules, scheduleData);
+                        pushUndoSnapshot('删除冲突项目', result.beforeSchedules, scheduleData,
+                            Object.keys(result.beforeSchedules).filter(day => result.beforeSchedules[day].some(project => project.id === projectId)));
                         renderSchedule();
                         showToast(`已删除「${projName}」`, 'success');
                         showConflictModal();
@@ -3297,8 +3294,6 @@ let webhookTemplatePresets = null; // 预设模板缓存
 // ── 数据管理 ──
 let _dataMgmtBound = false;
 async function loadDataManagement() {
-    const ROLE_COLORS = { director: '#3B82F6', photographer: '#10B981', production: '#F59E0B', rd: '#8B5CF6', operational: '#EC4899', audio: '#06B6D4', business: '#F97316', location: '#794f27' };
-
     let settings;
     try {
         settings = await settingAPI.getSettings();
@@ -3309,46 +3304,11 @@ async function loadDataManagement() {
     }
     const cats = settings.roleCategories || [];
 
-    function getAllPersons() {
-        const persons = [];
-        const seen = new Set();
-        cats.forEach(cat => {
-            if (cat.key === 'location') return;
-            const optsKey = cat.optionsKey || `common${cat.key.charAt(0).toUpperCase() + cat.key.slice(1)}s`;
-            const customOpts = (settings.customRoleOptions || {})[cat.key] || [];
-            const names = customOpts.length ? customOpts : (settings[optsKey] || []);
-            names.forEach(name => {
-                const k = `${name}|${cat.key}`;
-                if (!seen.has(k)) {
-                    seen.add(k);
-                    persons.push({ name, roleKey: cat.key, roleLabel: cat.label, color: ROLE_COLORS[cat.key] || '#999' });
-                }
-            });
-        });
-        return persons;
-    }
-
     function renderPersonCards(containerId, selectId) {
         const container = document.getElementById(containerId);
         const select = document.getElementById(selectId);
         if (!container || !select) return;
-        const persons = getAllPersons();
-        container.innerHTML = '';
-        const opts = ['<option value="">-- 选择人员 --</option>'];
-        persons.forEach(p => {
-            const card = document.createElement('span');
-            card.className = 'person-card-item';
-            card.dataset.value = `${p.name}|${p.roleKey}`;
-            card.innerHTML = `<span class="person-card-dot" style="background:${p.color}"></span>${p.name}<span style="font-size:10px;color:#9f927d;">${p.roleLabel}</span>`;
-            card.addEventListener('click', () => {
-                container.querySelectorAll('.person-card-item').forEach(c => c.classList.remove('selected'));
-                card.classList.add('selected');
-                select.value = card.dataset.value;
-            });
-            container.appendChild(card);
-            opts.push(`<option value="${p.name}|${p.roleKey}">${p.name} (${p.roleLabel})</option>`);
-        });
-        select.innerHTML = opts.join('');
+        renderPersonnelChoices(container, select, getPersonnelChoices(settings));
     }
 
     renderPersonCards('rename-source-list', 'rename-source-select');
@@ -3369,6 +3329,8 @@ async function loadDataManagement() {
         });
 
         document.getElementById('rename-execute-btn')?.addEventListener('click', async () => {
+            const button = document.getElementById('rename-execute-btn');
+            if (button.disabled) return;
             const sourceVal = document.getElementById('rename-source-select').value;
             const sourceCustom = document.getElementById('rename-source-custom')?.value.trim() || '';
             const newName = document.getElementById('rename-target-input').value.trim();
@@ -3379,8 +3341,8 @@ async function loadDataManagement() {
                 roleKey = '';
                 roleLabel = '全部角色';
             } else if (sourceVal) {
-                [oldName, roleKey] = sourceVal.split('|');
-                roleLabel = cats.find(c => c.key === roleKey)?.label || roleKey;
+                ({ name: oldName, roleKey } = JSON.parse(sourceVal));
+                roleLabel = (window.__currentSettings?.roleCategories || cats).find(c => c.key === roleKey)?.label || roleKey;
             } else {
                 showToast('请选择或输入要替换的人员', 'warning');
                 return;
@@ -3388,74 +3350,18 @@ async function loadDataManagement() {
             if (!newName) { showToast('请输入新姓名', 'warning'); return; }
             if (oldName === newName) { showToast('新旧姓名相同', 'warning'); return; }
 
-            const targetRoles = roleKey ? [roleKey] : cats.filter(c => c.key !== 'location').map(c => c.key);
-
             if (!confirm(`确认将「${oldName}」${roleKey ? '（' + roleLabel + '）' : '（全部角色）'}替换为「${newName}」？\n\n此操作将修改所有历史排期数据和常用项设置，支持并列人名自动拆分。`)) return;
 
+            button.disabled = true;
             try {
-                const allSchedules = await scheduleAPI.getSchedules();
-                const changes = [];
-                let changeCount = 0;
-                const SEPARATORS = ['、', '/', '，', ',', '；', ';'];
-
-                function replaceInField(value, old, replacement) {
-                    if (!value || typeof value !== 'string') return { changed: false, result: value };
-                    const trimmed = value.trim();
-                    if (trimmed === old) return { changed: true, result: replacement };
-                    for (const sep of SEPARATORS) {
-                        if (trimmed.includes(sep)) {
-                            const parts = trimmed.split(sep).map(s => s.trim());
-                            const idx = parts.indexOf(old);
-                            if (idx !== -1) {
-                                parts[idx] = replacement;
-                                return { changed: true, result: parts.join(sep) };
-                            }
-                        }
-                    }
-                    return { changed: false, result: value };
-                }
-
-                for (const [date, projects] of Object.entries(allSchedules)) {
-                    const expectedProjects = JSON.parse(JSON.stringify(projects));
-                    let changed = false;
-                    projects.forEach(proj => {
-                        targetRoles.forEach(rk => {
-                            const res = replaceInField(serializeOptionValues(parseStoredOptionValues(getStoredRoleValue(proj, rk))), oldName, newName);
-                            if (res.changed) {
-                                Object.assign(proj, mergeProjectRoleValues(proj, { [rk]: res.result }));
-                                changed = true;
-                                changeCount++;
-                            }
-                        });
-                    });
-                    if (changed) {
-                        changes.push({ date, projects, expectedProjects });
-                    }
-                }
-                if (changes.length) await withEditAccess(() => apiClient.saveScheduleDates(changes));
-
-                const freshSettings = await settingAPI.getSettings();
-                for (const rk of targetRoles) {
-                    const cat = cats.find(c => c.key === rk);
-                    if (!cat) continue;
-                    const optsKey = cat.optionsKey || `common${rk.charAt(0).toUpperCase() + rk.slice(1)}s`;
-                    const customOpts = (freshSettings.customRoleOptions || {})[rk] || [];
-                    const arr = customOpts.length ? customOpts : (freshSettings[optsKey] || []);
-                    const idx = arr.indexOf(oldName);
-                    if (idx !== -1) {
-                        arr[idx] = newName;
-                        if (customOpts.length) {
-                            await settingAPI.saveSettings({ customRoleOptions: { ...freshSettings.customRoleOptions, [rk]: arr } });
-                        } else {
-                            await settingAPI.saveSettings({ [optsKey]: arr });
-                        }
-                    }
-                }
-
-                showToast(`完成！共替换 ${changeCount} 条记录`, 'success');
-                scheduleData = await scheduleAPI.getSchedules();
+                const result = await withEditAccess(() => apiClient.maintainPersonnel({
+                    action: 'rename', source: { name: oldName, roleKey: roleKey || null }, target: { name: newName }
+                }));
+                const changeCount = result.affectedFields;
+                showToast(`完成！共替换 ${changeCount} 条人员记录`, 'success');
+                scheduleData = result.schedules;
                 renderSchedule();
-                loadDataManagement();
+                await loadDataManagement();
                 const preview = document.getElementById('rename-preview');
                 if (preview) {
                     preview.className = 'data-preview show';
@@ -3463,49 +3369,36 @@ async function loadDataManagement() {
                 }
             } catch (err) {
                 showToast('操作失败: ' + err.message, 'error');
+            } finally {
+                document.getElementById('rename-execute-btn').disabled = false;
             }
         });
 
         document.getElementById('transfer-execute-btn')?.addEventListener('click', async () => {
+            const button = document.getElementById('transfer-execute-btn');
+            if (button.disabled) return;
             const sourceVal = document.getElementById('transfer-source-select').value;
             const targetVal = document.getElementById('transfer-target-select').value;
             if (!sourceVal) { showToast('请选择离职人员', 'warning'); return; }
             if (!targetVal) { showToast('请选择交接人员', 'warning'); return; }
             if (sourceVal === targetVal) { showToast('不能交接给自己', 'warning'); return; }
 
-            const [srcName, srcRole] = sourceVal.split('|');
-            const [tgtName, tgtRole] = targetVal.split('|');
-            const srcLabel = cats.find(c => c.key === srcRole)?.label || srcRole;
-            const tgtLabel = cats.find(c => c.key === tgtRole)?.label || tgtRole;
+            const { name: srcName, roleKey: srcRole } = JSON.parse(sourceVal);
+            const { name: tgtName, roleKey: tgtRole } = JSON.parse(targetVal);
+            const currentRoles = window.__currentSettings?.roleCategories || cats;
+            const srcLabel = currentRoles.find(c => c.key === srcRole)?.label || srcRole;
+            const tgtLabel = currentRoles.find(c => c.key === tgtRole)?.label || tgtRole;
 
             if (!confirm(`确认将「${srcName}」（${srcLabel}）的所有任务交接给「${tgtName}」（${tgtLabel}）？\n\n此操作将修改所有历史排期数据。`)) return;
 
+            button.disabled = true;
             try {
-                const allSchedules = await scheduleAPI.getSchedules();
-                const changes = [];
-                let changeCount = 0;
-                for (const [date, projects] of Object.entries(allSchedules)) {
-                    const expectedProjects = JSON.parse(JSON.stringify(projects));
-                    let changed = false;
-                    projects.forEach(proj => {
-                        const names = parseStoredOptionValues(getStoredRoleValue(proj, srcRole));
-                        if (names.includes(srcName)) {
-                            const values = srcRole === tgtRole
-                                ? { [srcRole]: [...new Set(names.map(name => name === srcName ? tgtName : name))].join('、') }
-                                : { [srcRole]: names.filter(name => name !== srcName).join('、'),
-                                    [tgtRole]: [...new Set([...parseStoredOptionValues(getStoredRoleValue(proj, tgtRole)), tgtName])].join('、') };
-                            Object.assign(proj, mergeProjectRoleValues(proj, values));
-                            changed = true;
-                            changeCount++;
-                        }
-                    });
-                    if (changed) {
-                        changes.push({ date, projects, expectedProjects });
-                    }
-                }
-                if (changes.length) await withEditAccess(() => apiClient.saveScheduleDates(changes));
+                const result = await withEditAccess(() => apiClient.maintainPersonnel({
+                    action: 'transfer', source: { name: srcName, roleKey: srcRole }, target: { name: tgtName, roleKey: tgtRole }
+                }));
+                const changeCount = result.affectedProjects;
                 showToast(`完成！共交接 ${changeCount} 条记录`, 'success');
-                scheduleData = await scheduleAPI.getSchedules();
+                scheduleData = result.schedules;
                 renderSchedule();
                 const preview = document.getElementById('transfer-preview');
                 if (preview) {
@@ -3514,6 +3407,8 @@ async function loadDataManagement() {
                 }
             } catch (err) {
                 showToast('操作失败: ' + err.message, 'error');
+            } finally {
+                document.getElementById('transfer-execute-btn').disabled = false;
             }
         });
     }
@@ -4384,7 +4279,7 @@ async function deleteProject(dateStr, projectIndex) {
             
             await persistScheduleDate(dateStr, beforeState[dateStr] || []);
             
-            pushUndoSnapshot('删除项目', beforeState, scheduleData);
+            pushUndoSnapshot('删除项目', beforeState, scheduleData, [dateStr]);
             renderSchedule();
             showToast('项目已删除', 'success');
         } catch (error) {
@@ -4622,7 +4517,7 @@ async function createMultipleProjects(projectNames, date) {
         await persistScheduleDate(dateStr, beforeState[dateStr] || []);
         
         // 重新渲染
-        pushUndoSnapshot('粘贴识别创建项目', beforeState, scheduleData);
+        pushUndoSnapshot('粘贴识别创建项目', beforeState, scheduleData, [dateStr]);
         renderSchedule();
         
         showToast(`成功创建 ${projectNames.length} 个项目`, 'success');
@@ -4714,7 +4609,7 @@ async function handleDrop(e) {
                 if (!result || result.affected !== 1) throw new Error('服务器未能移动该项目，请刷新页面后重试');
 
                 scheduleData = result.schedules;
-                pushUndoSnapshot('拖拽移动项目', result.beforeSchedules, cloneScheduleState());
+                pushUndoSnapshot('拖拽移动项目', result.beforeSchedules, cloneScheduleState(), [srcDate, targetDate]);
                 renderSchedule();
                 showToast('项目已移动', 'success');
             } catch (error) {
@@ -4811,7 +4706,7 @@ async function moveProjectToDate(srcDate, targetDate, sheetEl, cardEl) {
         });
         if (!result || result.affected !== 1) throw new Error('服务器未能移动该项目，请刷新页面后重试');
         scheduleData = result.schedules;
-        pushUndoSnapshot('触摸移动项目', result.beforeSchedules, cloneScheduleState());
+        pushUndoSnapshot('触摸移动项目', result.beforeSchedules, cloneScheduleState(), [srcDate, targetDate]);
         renderSchedule();
         showToast('项目已移动', 'success');
     } catch (error) {
@@ -5254,7 +5149,6 @@ async function handleImportFile(event) {
 系统会先自动备份当前数据；恢复失败会自动回滚。`);
                 if (!confirmImport) return;
 
-                const beforeState = cloneScheduleState();
                 await apiClient.importBackup(importData);
                 
                 // 重新加载数据
@@ -5264,7 +5158,10 @@ async function handleImportFile(event) {
                 
                 // 更新项目表单选项
                 updateProjectFormOptions();
-                pushUndoSnapshot('导入备份文件', beforeState, scheduleData);
+                // A restore affects settings and history too; its complete recovery
+                // point is the automatic before_restore backup, not a schedule-only undo.
+                undoManager.clear();
+                updateUndoButton();
                 
                 showToast('数据导入成功！', 'success');
                 
@@ -5388,7 +5285,7 @@ function showCopyModal(dateStr, projectIndex) {
             const result = await withEditAccess(() => apiClient.saveScheduleDates(changes));
             scheduleData = result.schedules;
             
-            pushUndoSnapshot('跨周复制项目', beforeState, scheduleData);
+            pushUndoSnapshot('跨周复制项目', beforeState, scheduleData, changes.map(change => change.date));
             renderSchedule();
             showToast(`成功复制到 ${selectedOptions.length} 个日期`, 'success');
         } catch (error) {
@@ -5557,7 +5454,7 @@ async function sortDayProjects(dateStr) {
     scheduleData[dateStr] = sorted;
     try {
         await persistScheduleDate(dateStr, beforeState[dateStr] || []);
-        pushUndoSnapshot('一键排序', beforeState, scheduleData);
+        pushUndoSnapshot('一键排序', beforeState, scheduleData, [dateStr]);
         renderSchedule();
         showToast('排序完成', 'success');
     } catch (err) {

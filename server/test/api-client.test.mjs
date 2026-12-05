@@ -11,6 +11,16 @@ afterEach(() => {
 });
 
 describe('browser API client', () => {
+  it('submits personnel maintenance as an intent rather than uploading an entire historical schedule', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ affectedProjects: 400, schedules: { '2026-12-05': [{ id: 'p', director: '乙' }] } }), { headers: { 'content-type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const client = createApiClient({});
+    const operation = { action: 'rename', source: { name: '甲', roleKey: 'director' }, target: { name: '乙' } };
+    await client.maintainPersonnel(operation);
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/schedules/personnel');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual(operation);
+    expect(client.getScheduleSnapshot('2026-12-05')).toEqual([{ id: 'p', director: '乙' }]);
+  });
   it('does not replace a live event snapshot with an older pending response', async () => {
     let resolveRead;
     vi.stubGlobal('fetch', vi.fn(() => new Promise(resolve => { resolveRead = resolve; })));
