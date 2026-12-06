@@ -89,8 +89,8 @@ if (!readonlySource.includes('/api/share/bootstrap') || !readonlySource.includes
 if (/method\s*:\s*['"](?:POST|PUT|PATCH|DELETE)/.test(readonlySource)) {
   failures.push('独立只读脚本包含写入请求');
 }
-if (!readonlyStyles.includes('repeat(var(--days), 140px)') || !readonlyStyles.includes('repeat(var(--days), 116px)')) {
-  failures.push('只读人员排期未按桌面/移动端加宽日期列');
+if (!readonlyStyles.includes('repeat(var(--days), var(--person-day-width, 180px))')) {
+  failures.push('只读人员排期未使用可调节的加宽日期列');
 }
 if (!readonlyStyles.includes('-webkit-line-clamp: 2')) {
   failures.push('只读人员排期长项目名未启用两行展示');
