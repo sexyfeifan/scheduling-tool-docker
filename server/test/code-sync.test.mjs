@@ -33,8 +33,12 @@ it('synchronizes matching code and annotated tags to both repositories, refuses 
     await fs.writeFile(path.join(workspace, 'README.md'), 'Verified publication record.');
     git('add', '.'); git('commit', '-qm', 'documentation after immutable release tag');
     expect(sync('--verify-only').status).not.toBe(0); expect(sync().status).toBe(0);
+    await fs.mkdir(path.join(workspace, 'server/browser-tests'), { recursive: true });
+    await fs.writeFile(path.join(workspace, 'server/browser-tests/gesture.spec.mjs'), '// corrected physical pointer gesture');
+    git('add', '.'); git('commit', '-qm', 'correct image-excluded regression harness');
+    expect(sync().status).toBe(0);
     const recorded = git('rev-parse', 'HEAD');
-    await fs.mkdir(path.join(workspace, 'server')); await fs.writeFile(path.join(workspace, 'server/app.js'), 'do not silently republish changed source');
+    await fs.writeFile(path.join(workspace, 'server/app.js'), 'do not silently republish changed source');
     git('add', '.'); git('commit', '-qm', 'untagged application change');
     expect(sync().status).not.toBe(0); git('reset', '--hard', recorded);
     await fs.writeFile(path.join(workspace, 'uncommitted.txt'), 'do not publish this');

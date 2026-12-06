@@ -85,13 +85,21 @@ test('moves a card and copies it through the visible controls without losing its
   await page.goto('/');
   const card = page.locator('.project-card').filter({ hasText: name }).filter({ visible: true }).first();
   if (!isMobile) {
-    await card.dragTo(page.locator('#tuesday'));
+    // Move through visible points: dragTo scrolls the 600px target after
+    // mouse-down, which cancels native HTML dragging in Chromium headless.
+    await card.scrollIntoViewIfNeeded();
+    const source = await card.boundingBox(), target = await page.locator('#tuesday').boundingBox();
+    const x = source.x + source.width / 2, y = source.y + source.height / 2;
+    await page.mouse.move(x, y); await page.mouse.down();
+    await page.mouse.move(x + 10, y + 5, { steps: 3 });
+    await page.mouse.move(target.x + target.width / 2, Math.max(target.y + 25, y), { steps: 12 });
+    await page.mouse.up();
     const tuesday = new Date(monday); tuesday.setDate(monday.getDate() + 1);
     await expect.poll(async () => (await (await request.get('/api/schedules')).json())[date(tuesday)]?.some(project => project.id === created.project.id)).toBe(true);
   }
   await card.locator('summary').click(); await card.locator('.copy-btn').click();
   await expect(page.locator('#copy-modal')).toBeVisible();
-  await page.locator('.copy-date-option').filter({ hasNot: page.locator('.selected') }).first().click();
+  await page.locator('.copy-date-option:not(.selected)').first().click();
   await page.locator('#confirm-copy').click(); await expect(page.locator('#copy-modal')).not.toBeVisible();
   const all = Object.values(await (await request.get('/api/schedules')).json()).flat().filter(project => project.name === name);
   expect(all).toHaveLength(2); expect(new Set(all.map(project => project.id)).size).toBe(2);
