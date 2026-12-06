@@ -14,7 +14,13 @@ const { inspectBackupDocument } = require('./services/backupFormat');
 const Database = require('better-sqlite3');
 const writeFixtures = process.argv.includes('--write-fixtures');
 const tags = process.argv.slice(2).filter(arg => arg !== '--write-fixtures');
-if (!tags.length) tags.push('v3.72', 'v3.80');
+if (!tags.length) tags.push('v3.72', 'v3.80', 'v3.81', 'v3.82', 'v3.83', 'v3.84');
+// These original release commits are ancestors of the active branch. Their old
+// tags were never published; publishing them would execute obsolete release CI.
+const historicalSources = {
+  'v3.72': '1aa0a2726f73a670c5a39eb2813b15d917a1fbf5',
+  'v3.80': '0bde785972e5ce853a66c9d802361be62265d33a'
+};
 const dataOnly = snapshot => ({ settings: snapshot.settings, schedules: snapshot.schedules, history: snapshot.history });
 
 for (const tag of tags) {
@@ -22,7 +28,8 @@ for (const tag of tags) {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'scheduling-release-compat-'));
   const runtimes = [];
   try {
-    const archive = spawnSync('git', ['archive', tag], { cwd: root, maxBuffer: 30 * 1024 * 1024 });
+    const reference = historicalSources[tag] || tag;
+    const archive = spawnSync('git', ['archive', reference], { cwd: root, maxBuffer: 30 * 1024 * 1024 });
     if (archive.status !== 0) throw new Error(`需要本地历史标签 ${tag}: ${archive.stderr}`);
     const extraction = spawnSync('tar', ['-x', '-C', temp], { input: archive.stdout });
     if (extraction.status !== 0) throw new Error(String(extraction.stderr));

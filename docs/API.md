@@ -1,6 +1,6 @@
 # 罐头场通告排期系统 — API 文档
 
-> 版本：v3.84（本地开发）| Base URL: `/api`
+> 版本：v3.85（本地开发）| Base URL: `/api`
 > 更新日期：2026-12-06
 
 ---
@@ -327,7 +327,7 @@ v3.72 响应额外包含操作前 `beforeSchedules` 和操作后 `schedules` 完
 | `path` | 后台配置的分享路径，例如 `canbox` |
 | `token` | 可选分享令牌；后台配置令牌后必须提供 |
 
-响应设置只包含职能与人员展示字段，不包含访问控制、Webhook、项目模板、备份或历史数据。响应设置 `Cache-Control: no-store`。
+响应设置只包含职能与人员展示字段，不包含访问控制、Webhook、项目模板、备份或历史数据。响应使用 `Cache-Control: private, no-store, max-age=0` 和基于应用版本、数据代次与内容版本的 ETag。`If-None-Match` 相同时返回 304，仍先校验分享开关和令牌；客户端仅在已有缓存时复用快照。
 
 ### GET /api/share/events
 
@@ -384,7 +384,7 @@ v3.72 响应额外包含操作前 `beforeSchedules` 和操作后 `schedules` 完
 
 保存设置。需要编辑密码。
 
-**请求体：** 与 GET 响应结构相同（部分更新，`access` 字段会被忽略）。
+**请求体：** 与 GET 响应结构相同（部分更新，`access`、`webhook`、`apiReadOnly` 不在此接口修改）。GET 返回 `settingsRevision`，新客户端保存时以 `expectedRevision` 传入；事务内发现版本变化返回 `409 SETTINGS_CONFLICT`，不覆盖其他人的设置。旧调用不传版本仍兼容。
 
 **响应：**
 ```json
@@ -517,7 +517,7 @@ v3.72 响应额外包含操作前 `beforeSchedules` 和操作后 `schedules` 完
 
 获取备份列表。需要管理员密码。
 
-未完成写入的临时备份目录不进入列表。备份名称含随机后缀，避免同秒并发覆盖。
+未完成写入的临时备份目录不进入列表。备份名称含随机后缀，避免同秒并发覆盖。结果还含 `kind`（backup/recovery/database/json-migration）、`valid` 和错误说明；损坏备份的项目数为 null。升级前数据库与 JSON 原件以隔离副本读取，不修改原始文件。普通保留策略只清理有效普通备份，保留恢复点、迁移快照和损坏原件。
 
 **响应：**
 ```json
@@ -588,7 +588,7 @@ v3.72 响应额外包含操作前 `beforeSchedules` 和操作后 `schedules` 完
 
 ### POST /api/backups/inspect
 
-只校验备份，不写入数据。需要管理员密码。
+只校验备份，不写入数据。需要管理员密码。支持 `{ "backup": <完整文档> }` 或 `{ "backupPath": "/backups/<目录>/backup.json" }`；返回来源版本、schema、日期范围、各类计数和缺失内容提示，避免客户端为预览重复拉取全量数据。
 
 ```json
 { "backup": { "format": "scheduling-tool-backup", "backupFormatVersion": 2 } }
@@ -609,7 +609,7 @@ v3.72 响应额外包含操作前 `beforeSchedules` 和操作后 `schedules` 完
 | `folder` | 备份文件夹名 |
 | `file` | 固定为 `backup.json` |
 
-**响应：** 文件内容（JSON）
+**响应：** 完整文档（JSON）。对于数据库升级快照，服务端复制到临时目录后转换为完整备份；JSON 迁移快照从保留原件读取。请求仅限备份根目录内的固定虚拟路径，越界符号链接会被拒绝。
 
 ### GET /api/admin/snapshot
 
@@ -751,3 +751,9 @@ eventSource.onmessage = (event) => {
 | 404 | 资源不存在 |
 | 429 | 请求过于频繁（限流） |
 | 500 | 服务器内部错误 |
+
+## 恢复代次与历史兼容
+
+API 响应带 `X-Data-Epoch`。新客户端将其以 `x-data-epoch` 附在排期写入请求上，恢复成功后旧代次返回 `409 DATA_RESTORED`，恢复期间的写入返回 `423 RESTORE_IN_PROGRESS`。旧客户端不带代次仍兼容。客户端收到恢复事件清空旧撤销并使已打开的旧草稿失效；草稿可查看，但不能覆盖新恢复的数据。
+
+完整备份格式继续为 2、逻辑数据 schema 为 3。旧版业务导出若未包含历史或部分访问/Webhook 私密字段，恢复时保留目标当前对应数据并返回警告；无法恢复来源文件从未包含的信息。明确的空排期可以恢复，无关或损坏 JSON 会被拒绝。未知设置、模板、项目与操作历史扩展保留；恢复导入的历史不参与后续新操作的自动清理。

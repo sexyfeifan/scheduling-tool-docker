@@ -727,23 +727,18 @@ function closeBackupPreviewModal() {
 }
 
 async function openBackupPreview(backupPath) {
-    const backupPayload = await backupAPI.fetchBackupPayload(backupPath);
-    const source = backupPayload.data || backupPayload;
-    const schedules = Array.isArray(source.schedules)
-        ? source.schedules
-        : Object.entries(source.schedules || {}).map(([date, projects]) => ({ date, projects }));
-    const projectCount = schedules.reduce((sum, item) => sum + (item.projects || []).length, 0);
-    const dateRange = schedules.length > 0
-        ? `${schedules[0].date} 至 ${schedules[schedules.length - 1].date}`
-        : '无排期数据';
-
+    const inspected = await apiClient.inspectBackupPath(backupPath);
+    const range = inspected.dateRange;
     backupPreviewBody.innerHTML = `
-        <p><strong>备份时间：</strong>${escapeHtml(backupPayload.createdAt || backupPayload.backupDate || backupPayload.exportDate || '未知')}</p>
-        <p><strong>排期日期数：</strong>${schedules.length}</p>
-        <p><strong>项目总数：</strong>${projectCount}</p>
-        <p><strong>日期范围：</strong>${escapeHtml(dateRange)}</p>
-        <p><strong>模板数量：</strong>${(source.settings && source.settings.projectTemplates ? source.settings.projectTemplates.length : 0)}</p>
-        <p class="backup-preview-warning">恢复会覆盖当前排期与设置，系统会先自动生成一份恢复前快照。</p>
+        <p><strong>备份时间：</strong>${escapeHtml(inspected.createdAt || '未知')}</p>
+        <p><strong>来源版本：</strong>${escapeHtml(inspected.sourceAppVersion)}</p>
+        <p><strong>排期日期数：</strong>${inspected.summary.schedulesCount}</p>
+        <p><strong>项目总数：</strong>${inspected.summary.projectsCount}</p>
+        <p><strong>日期范围：</strong>${range?.start ? `${escapeHtml(range.start)} 至 ${escapeHtml(range.end)}` : '无排期数据'}</p>
+        <p><strong>模板数量：</strong>${inspected.summary.templatesCount}</p>
+        <p><strong>历史记录：</strong>${inspected.summary.historyCount}</p>
+        ${(inspected.warnings || []).map(warning => `<p class="backup-preview-warning">${escapeHtml(warning)}</p>`).join('')}
+        <p class="backup-preview-warning">恢复会覆盖当前排期与设置，系统会先自动生成完整恢复前快照。导入的历史记录不自动清理。</p>
     `;
     pendingRestorePath = backupPath;
     backupPreviewModal.style.display = 'block';
@@ -2731,7 +2726,7 @@ function showSettingsModal() {
 /**
  * 从备份数据渲染列表（供删除后直接刷新，无需重新请求）
  */
-function renderBackupListFromData(backups) {
+function renderBackupListFromData(backups, limit = 20) {
     const backupList = document.getElementById('backup-list');
     if (!backupList) return;
 
@@ -2741,25 +2736,31 @@ function renderBackupListFromData(backups) {
     }
 
     backupList.innerHTML = '';
-    backups.slice(0, 10).forEach(backup => {
+    backups.slice(0, limit).forEach(backup => {
         const nameMatch = (backup.name || '').match(/(\d{4}-\d{2}-\d{2})_(\d{2}-\d{2}-\d{2})/);
         const displayDate = nameMatch ? nameMatch[1] : backup.date;
         const displayTime = nameMatch ? nameMatch[2].replace(/-/g, ':') : new Date(backup.time).toLocaleTimeString();
 
+        const kindLabel = ({ recovery: '恢复前快照', database: '升级前数据库快照', 'json-migration': 'JSON 迁移原件' })[backup.kind] || '普通备份';
         const item = document.createElement('div');
         item.className = 'backup-item';
         item.innerHTML = `
             <div class="backup-item-info">
                 <span class="backup-item-date">${escapeHtml(displayDate)}</span>
-                <span class="backup-item-time">${escapeHtml(displayTime)} · ${backup.projectsCount || 0}个项目</span>
+                <span class="backup-item-time">${escapeHtml(displayTime)} · ${kindLabel} · ${backup.valid === false ? '校验失败' : `${backup.projectsCount || 0}个项目`}</span>
             </div>
             <div class="backup-item-actions">
-                <button class="btn restore-backup-btn" data-path="${escapeHtml(backup.path)}">预览并恢复</button>
+                <button class="btn restore-backup-btn" data-path="${escapeHtml(backup.path)}" ${backup.valid === false ? 'disabled title="备份不可用，请检查原文件"' : ''}>预览并恢复</button>
                 <button class="btn delete-backup-btn" data-path="${escapeHtml(backup.path)}" style="color:#e74c3c;">🗑 删除</button>
             </div>
         `;
         backupList.appendChild(item);
     });
+
+    if (backups.length > limit) {
+        const more = document.createElement('button'); more.className = 'btn'; more.textContent = `显示更多备份（共 ${backups.length} 份）`;
+        more.onclick = () => renderBackupListFromData(backups, limit + 20); backupList.appendChild(more);
+    }
 
     // 绑定恢复按钮事件
     backupList.querySelectorAll('.restore-backup-btn').forEach(btn => {
@@ -2798,79 +2799,14 @@ function renderBackupListFromData(backups) {
 
 // 加载备份列表
 async function loadBackupList() {
-    const backupList = document.getElementById('backup-list');
-    if (!backupList) return;
-    
+    const list = document.getElementById('backup-list');
+    if (!list) return;
     try {
-        const backups = await backupAPI.getBackups();
-        
-        if (backups.length === 0) {
-            backupList.innerHTML = '<p class="no-backup">暂无备份记录</p>';
-            return;
-        }
-        
-        backupList.innerHTML = '';
-        backups.slice(0, 10).forEach(backup => {
-            // 从备份文件夹名解析日期（格式：backup_2026-05-10_00-13-00）
-            const nameMatch = (backup.name || '').match(/(\d{4}-\d{2}-\d{2})_(\d{2}-\d{2}-\d{2})/);
-            const displayDate = nameMatch ? nameMatch[1] : backup.date;
-            const displayTime = nameMatch ? nameMatch[2].replace(/-/g, ':') : new Date(backup.time).toLocaleTimeString();
-
-            const item = document.createElement('div');
-            item.className = 'backup-item';
-            item.innerHTML = `
-                <div class="backup-item-info">
-                    <span class="backup-item-date">${escapeHtml(displayDate)}</span>
-                    <span class="backup-item-time">${escapeHtml(displayTime)} · ${backup.projectsCount || 0}个项目</span>
-                </div>
-                <div class="backup-item-actions">
-                    <button class="btn restore-backup-btn" data-path="${escapeHtml(backup.path)}">预览并恢复</button>
-                    <button class="btn delete-backup-btn" data-path="${escapeHtml(backup.path)}" style="color:#e74c3c;">🗑 删除</button>
-                </div>
-            `;
-            backupList.appendChild(item);
-        });
-        
-        // 绑定恢复按钮事件
-        document.querySelectorAll('.restore-backup-btn').forEach(btn => {
-            btn.addEventListener('click', async (e) => {
-                const backupPath = e.target.dataset.path;
-                try {
-                    await openBackupPreview(backupPath);
-                } catch (error) {
-                    console.error('读取备份预览失败:', error);
-                    showToast(error.message || '读取备份预览失败', 'error');
-                }
-            });
-        });
-
-        // 绑定删除按钮事件
-        document.querySelectorAll('.delete-backup-btn').forEach(btn => {
-            btn.addEventListener('click', async (e) => {
-                const backupPath = e.target.dataset.path;
-                if (!confirm('确定要删除这个备份吗？此操作不可恢复。')) return;
-                try {
-                    showLoading('正在删除...');
-                    const result = await backupAPI.deleteBackup(backupPath);
-                    hideLoading();
-                    showToast('备份已删除', 'success');
-                    // 用返回的最新列表重新渲染
-                    if (result && result.backups) {
-                        renderBackupListFromData(result.backups);
-                    } else {
-                        await loadBackupList();
-                    }
-                } catch (error) {
-                    hideLoading();
-                    console.error('删除备份失败:', error);
-                    showToast(error.message || '删除备份失败', 'error');
-                }
-            });
-        });
-    } catch (error) {
-        console.error('加载备份列表失败:', error);
-        backupList.innerHTML = '<p class="no-backup">加载失败</p>';
-    }
+        const [backups, status] = await Promise.all([backupAPI.getBackups(), apiClient.getBackupStatus()]);
+        renderBackupListFromData(backups);
+        const policy = status.historyPolicy;
+        document.getElementById('backup-diagnostics').textContent = `普通备份 ${status.backupCount} 份（保留 ${status.retentionCount} 份），保护快照 ${status.recoverySnapshotCount} 份，不可用 ${status.invalidBackupCount} 份。新增日志保留 ${policy.retentionDays ? `${policy.retentionDays}天` : '不限天数'}、${policy.dailyLimit ? `每天${policy.dailyLimit}条` : '不限条数'}；恢复导入的历史记录不自动清理。`;
+    } catch (error) { list.textContent = `备份加载失败：${error.message}`; }
 }
 
 // 设置备份恢复按钮事件
@@ -4002,7 +3938,7 @@ function renderRoleSettings(settings) {
                 <button type="button" class="role-category-remove" data-index="${index}" title="删除">×</button>
             </div>
             <div class="role-category-options">
-                <textarea class="role-options-textarea" data-index="${index}" placeholder="每行一个选项">${options.join('\n')}</textarea>
+                <textarea class="role-options-textarea" data-index="${index}" placeholder="每行一个选项">${escapeHtml(options.join('\n'))}</textarea>
             </div>
         `;
         roleSettingsContainer.appendChild(item);

@@ -255,7 +255,7 @@ select:focus-visible {
 .ro-access-error .ro-error-code { margin-bottom: 12px; color: #bd6a5b; font-size: 42px; }
 
 .ro-week-scroll,
-.ro-personnel-scroll { min-width: 100%; overflow: auto; }
+.ro-personnel-scroll { --person-name-width: 180px; min-width: 100%; overflow: auto; scroll-padding-inline-start: var(--person-name-width); }
 .ro-week-grid { display: grid; grid-template-columns: repeat(7, minmax(170px, 1fr)); min-width: 1190px; }
 .ro-week-day { min-height: 520px; border-right: 1px solid var(--ro-border); }
 .ro-week-day:last-child { border-right: 0; }
@@ -321,7 +321,7 @@ select:focus-visible {
 .ro-month-more { padding: 3px 5px; color: var(--ro-muted); font-size: 10px; }
 
 .ro-personnel-table { display: grid; width: max-content; min-width: 100%; }
-.ro-personnel-row { display: grid; grid-template-columns: 180px repeat(var(--days), var(--person-day-width, 180px)); min-width: max-content; border-bottom: 1px solid var(--ro-border); }
+.ro-personnel-row { display: grid; grid-template-columns: var(--person-name-width, 180px) repeat(var(--days), var(--person-day-width, 180px)); min-width: max-content; border-bottom: 1px solid var(--ro-border); }
 .ro-personnel-row.header { position: sticky; top: 0; z-index: 6; background: #eee7da; }
 .ro-person-cell { min-height: 62px; padding: 7px; border-right: 1px solid var(--ro-border); font-size: 10px; }
 .ro-person-cell.name { position: sticky; left: 0; z-index: 3; display: flex; align-items: center; gap: 7px; border-right: 1px solid rgba(121, 79, 39, 0.22); background: #fffdf8; font-size: 12px; font-weight: 800; }
@@ -414,7 +414,7 @@ body.exporting .ro-person-tag { transition: none !important; }
     .ro-timeline-item { grid-template-columns: 46px minmax(0, 1fr); gap: 7px; }
     .ro-month { min-width: 700px; }
     .ro-month-cell { min-height: 125px; }
-    .ro-personnel-row { grid-template-columns: 135px repeat(var(--days), var(--person-day-width, 180px)); }
+    .ro-personnel-scroll { --person-name-width: 120px; }
     .ro-footer { padding: 3px 14px max(18px, env(safe-area-inset-bottom)); }
     .ro-detail-grid { grid-template-columns: 1fr; }
     .ro-detail-field.wide { grid-column: auto; }

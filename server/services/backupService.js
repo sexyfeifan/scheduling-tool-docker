@@ -62,42 +62,64 @@ function createBackupService(store, options = {}) {
     }
   }
 
-  async function listBackups(prefix = 'backup_') {
-    try {
-      await fs.access(store.backupDir);
-    } catch (error) {
-      return [];
+  const metadataCache = new Map();
+  const backupKind = name => name.startsWith('before_migration_') ? 'database' : name.startsWith('before_json_import_') ? 'json-migration' : name.startsWith('before_restore_') ? 'recovery' : 'backup';
+
+  async function readBackupPayload(backupPath) {
+    const file = await resolveBackupFile(backupPath);
+    const folder = path.dirname(file);
+    try { return JSON.parse(await fs.readFile(file, 'utf8')); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    if (backupKind(path.basename(folder)) === 'json-migration') {
+      const read = async name => {
+        try { const value = JSON.parse(await fs.readFile(path.join(folder, name), 'utf8')); return value?.schemaVersion && Object.hasOwn(value, 'data') ? value.data : value; }
+        catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+      };
+      const schedules = await read('schedules.json'), settings = await read('settings.json');
+      if (schedules === null && settings === null) throw new Error('迁移快照缺少原始文件');
+      return { schedules: schedules || [], settings: settings || {} };
     }
+    if (backupKind(path.basename(folder)) !== 'database') throw new Error('备份文件缺失');
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'scheduling-database-snapshot-'));
+    const { createSqliteStore } = require('./sqliteStore');
+    let temporary;
+    try {
+      await fs.mkdir(path.join(root, 'data'));
+      await fs.copyFile(path.join(folder, 'app.db'), path.join(root, 'data', 'app.db'));
+      temporary = createSqliteStore({ dataDir: path.join(root, 'data'), backupDir: path.join(root, 'backups') });
+      await temporary.ensureBootstrapFiles();
+      if (!temporary.databaseQuickCheck()) throw new Error('数据库快照校验失败');
+      const document = createBackupDocument(temporary.createSnapshot(), { reason: 'converted-database-snapshot', createdAt: (await fs.stat(path.join(folder, 'app.db'))).mtime.toISOString() });
+      document.sourceAppVersion = temporary.readVersion().version;
+      return document;
+    } finally { if (temporary?.db?.open) temporary.db.close(); await fs.rm(root, { recursive: true, force: true }); }
+  }
 
-    const backupFiles = await fs.readdir(store.backupDir);
-    const backups = await Promise.all(
-      backupFiles
-        .filter((file) => file.startsWith(prefix))
-        .sort()
-        .reverse()
-        .map(async (file) => {
-          const filePath = path.join(store.backupDir, file, 'backup.json');
-          const stats = await fs.stat(path.join(store.backupDir, file));
-          let projectsCount = 0;
-
-          try {
-            const inspected = inspectBackupDocument(JSON.parse(await fs.readFile(filePath, 'utf8')));
-            projectsCount = inspected.summary.projectsCount;
-          } catch (error) {
-            projectsCount = 0;
-          }
-
-          return {
-            name: file,
-            date: stats.mtime.toISOString().split('T')[0],
-            time: stats.mtime.toISOString(),
-            path: `/backups/${file}/backup.json`,
-            projectsCount
-          };
-        })
-    );
-
-    return backups;
+  async function listBackups(prefix) {
+    let entries;
+    try { entries = await fs.readdir(store.backupDir, { withFileTypes: true }); }
+    catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+    const backups = await Promise.all(entries.filter(entry => entry.isDirectory()
+      && (prefix ? entry.name.startsWith(prefix) : /^(backup_|before_restore_|before_migration_|before_json_import_)/.test(entry.name)))
+      .map(async entry => {
+        const name = entry.name, kind = backupKind(name), folder = path.join(store.backupDir, name);
+        const item = { name, kind, path: `/backups/${name}/backup.json`, projectsCount: null, valid: false };
+        try {
+          const stats = await fs.stat(path.join(folder, kind === 'database' ? 'app.db' : kind === 'json-migration' ? 'schedules.json' : 'backup.json')).catch(async () => fs.stat(folder));
+          Object.assign(item, { time: stats.mtime.toISOString(), date: stats.mtime.toISOString().slice(0, 10) });
+          const identity = `${stats.mtimeMs}:${stats.size}`;
+          if (metadataCache.get(name)?.identity === identity) return metadataCache.get(name).item;
+          if (kind === 'database') {
+            const Database = require('better-sqlite3');
+            const db = new Database(path.join(folder, 'app.db'), { readonly: true, fileMustExist: true });
+            try { item.projectsCount = db.prepare('SELECT COALESCE(SUM(json_array_length(data)), 0) AS count FROM schedules').get().count; }
+            finally { db.close(); }
+          } else item.projectsCount = inspectBackupDocument(await readBackupPayload(item.path)).summary.projectsCount;
+          item.valid = true; metadataCache.set(name, { identity, item });
+        } catch (error) { item.error = error.message; }
+        return item;
+      }));
+    return backups.sort((a, b) => (b.time || '').localeCompare(a.time || '') || b.name.localeCompare(a.name));
   }
 
   async function createBackup() {
@@ -131,7 +153,7 @@ function createBackupService(store, options = {}) {
       return {
         backupPath: `/backups/${dirName}/backup.json`,
         warning,
-        backups: (await listBackups()).slice(0, BACKUP_RETENTION_COUNT)
+        backups: await listBackups()
       };
     } catch (error) {
       runtimeStatus.lastFailureAt = new Date().toISOString();
@@ -144,61 +166,49 @@ function createBackupService(store, options = {}) {
     const backups = await listBackups();
     return {
       retentionCount: BACKUP_RETENTION_COUNT,
-      backupCount: backups.length,
+      backupCount: backups.filter(item => item.kind === 'backup' && item.valid).length,
+      recoverySnapshotCount: backups.filter(item => item.kind !== 'backup').length,
+      invalidBackupCount: backups.filter(item => !item.valid).length,
+      historyPolicy: store.getHistoryPolicy(),
       replicaEnabled: Boolean(replicaDir),
-      latestBackupAt: backups[0] ? backups[0].time : null,
+      latestBackupAt: backups.find(item => item.kind === 'backup' && item.valid)?.time || null,
       ...runtimeStatus
     };
   }
 
   async function autoCleanupBackups(keepCount = 20) {
     try {
-      const entries = await fs.readdir(store.backupDir, { withFileTypes: true });
-      const dirs = entries
-        .filter(e => e.isDirectory() && e.name.startsWith('backup_'))
-        .map(e => e.name)
-        .sort()
-        .reverse();
-
-      if (dirs.length <= keepCount) return;
-
-      const toDelete = dirs.slice(keepCount);
-      for (const dir of toDelete) {
-        await fs.rm(path.join(store.backupDir, dir), { recursive: true, force: true });
+      // Invalid files and recovery/migration snapshots never displace healthy backups.
+      const valid = (await listBackups('backup_')).filter(item => item.valid);
+      for (const item of valid.slice(keepCount)) {
+        await fs.rm(path.join(store.backupDir, item.name), { recursive: true, force: true }); metadataCache.delete(item.name);
       }
-    } catch (err) {
-      logger.error(err, '自动清理备份失败');
-    }
+    } catch (error) { logger.error(error, '自动清理备份失败'); }
   }
 
   async function resolveBackupFile(backupPath) {
-    const normalizedPath = String(backupPath || '').replace(/^\/+/, '');
-    const relativeToBackups = normalizedPath.replace(/^backups[\\/]/, '');
-    const backupFile = path.resolve(store.backupDir, relativeToBackups);
-    const backupRoot = path.resolve(store.backupDir);
-
-    if (!backupFile.startsWith(backupRoot + path.sep)) {
-      throw new Error('无效的备份路径');
+    const normalizedPath = String(backupPath || '').replace(/^\/api(?=\/backups\/)/, '');
+    const match = /^\/?(?:backups\/)?([a-zA-Z0-9._-]+)\/backup\.json$/.exec(normalizedPath);
+    if (!match || ['.', '..'].includes(match[1])) throw new Error('无效的备份路径');
+    const backupRoot = await fs.realpath(store.backupDir);
+    const folder = await fs.realpath(path.join(backupRoot, match[1]));
+    if (!folder.startsWith(backupRoot + path.sep)) throw new Error('无效的备份路径');
+    const backupFile = path.join(folder, 'backup.json');
+    for (const name of ['backup.json', 'app.db', 'schedules.json', 'settings.json']) {
+      const physical = await fs.realpath(path.join(folder, name)).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+      if (physical && !physical.startsWith(backupRoot + path.sep)) throw new Error('无效的备份路径');
     }
-
-    const parsedPath = path.parse(backupFile);
-    if (!isSafeBackupSegment(path.basename(parsedPath.dir)) || parsedPath.base !== 'backup.json') {
-      throw new Error('无效的备份路径');
-    }
-
     return backupFile;
   }
 
   async function restoreBackup(backupPath) {
     await store.ensureBootstrapFiles();
-    const backupFile = await resolveBackupFile(backupPath);
-    const rawBackup = JSON.parse(await fs.readFile(backupFile, 'utf8'));
+    const rawBackup = await readBackupPayload(backupPath);
     return restorePayload(rawBackup, { source: backupPath });
   }
 
   async function inspectBackupPath(backupPath) {
-    const backupFile = await resolveBackupFile(backupPath);
-    return inspectBackupDocument(JSON.parse(await fs.readFile(backupFile, 'utf8')));
+    return inspectBackupDocument(await readBackupPayload(backupPath));
   }
 
   function exportBackupDocument(reason = 'download') {
@@ -211,6 +221,12 @@ function createBackupService(store, options = {}) {
     const { payload } = inspected;
     store.beginRestore();
     try {
+      const current = store.createSnapshot();
+      for (const omitted of inspected.omissions) {
+        const [section, key] = omitted.split('.');
+        if (current.settings[section] && Object.hasOwn(current.settings[section], key)) payload.settings[section][key] = current.settings[section][key];
+      }
+      if (inspected.historyOmitted) { payload.history = current.history; inspected.summary.historyCount = current.history.length; }
 
       // 先创建恢复前快照
       await publishSnapshot(store.backupDir, createBackupFolderName('before_restore'),
@@ -239,12 +255,15 @@ function createBackupService(store, options = {}) {
         if (!isDeepStrictEqual(verified.settings, payload.settings) || !isDeepStrictEqual(verified.schedules, payload.schedules)) {
           throw new Error('恢复后的排期或设置内容不一致');
         }
+        const historyKeys = new Set(['id', 'ts', 'action', 'date', 'detail', 'before_json', 'after_json', 'category', 'ip', 'user_agent']);
         const historySignature = records => records.map(record => JSON.stringify([
           String(record.ts), String(record.action), record.date || null, record.detail || null,
-          record.before_json || null, record.after_json || null, record.category || 'system', record.ip || null, record.user_agent || null
+          record.before_json || null, record.after_json || null, record.category || 'system', record.ip || null, record.user_agent || null,
+          Object.fromEntries(Object.entries(record).filter(([key]) => !historyKeys.has(key)).sort(([a], [b]) => a.localeCompare(b)))
         ])).sort();
         if (!isDeepStrictEqual(historySignature(verified.history), historySignature(payload.history))) throw new Error('恢复后的历史内容不一致');
         store.rotateDataEpoch();
+        store.protectRestoredHistory();
       });
 
       try {
@@ -266,7 +285,7 @@ function createBackupService(store, options = {}) {
     const targetDir = path.dirname(backupFile);
 
     // 确保要删除的是备份目录，防止误删
-    const backupRoot = path.resolve(store.backupDir);
+    const backupRoot = await fs.realpath(store.backupDir);
     if (!targetDir.startsWith(backupRoot + path.sep) || targetDir === backupRoot) {
       throw new Error('无效的备份路径');
     }
@@ -282,6 +301,7 @@ function createBackupService(store, options = {}) {
     listBackups,
     getStatus,
     resolveBackupFile,
+    readBackupPayload,
     restoreBackup,
     restorePayload,
     deleteBackup

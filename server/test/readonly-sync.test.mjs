@@ -9,9 +9,9 @@ async function page(initial = payload('原项目')) {
   const nodes = new Map(), streams = [], pending = [];
   const get = id => { if (!nodes.has(id)) nodes.set(id, new Element()); return nodes.get(id); };
   const document = { getElementById: get, querySelector: get, querySelectorAll: () => [], addEventListener() {}, body: new Element() };
-  const response = data => ({ ok: true, json: async () => data });
+  const response = data => ({ ok: true, headers: { get: () => 'test-etag' }, json: async () => data });
   const fetchMock = vi.fn().mockImplementationOnce(() => initial instanceof Error ? Promise.reject(initial) : Promise.resolve(response(initial)))
-    .mockImplementation(() => new Promise((resolve, reject) => pending.push({ resolve: data => resolve(response(data)), reject })));
+    .mockImplementation(() => new Promise((resolve, reject) => pending.push({ resolve: data => resolve(response(data)), respond: resolve, reject })));
   vi.stubGlobal('document', document); vi.stubGlobal('window', { location: { pathname: '/canbox', search: '' }, print() {} });
   vi.stubGlobal('fetch', fetchMock); vi.stubGlobal('EventSource', class { constructor() { streams.push(this); } close() {} });
   await import(`${await browserModule(new URL('../../client/js/readonly.js', import.meta.url))}#test-${sequence++}`);
@@ -67,4 +67,12 @@ it('reloads changes missed during a disconnected share stream as soon as it reco
   expect(p.pending).toHaveLength(1);
   p.pending[0].resolve(payload('断线期间新增')); await flush();
   expect(p.get('view-root').innerHTML).toContain('断线期间新增');
+});
+
+it('keeps the current rendered data when the server revalidates it with 304', async () => {
+  const p = await page(); const original = p.get('view-root').innerHTML;
+  p.get('refresh-data').handlers.click();
+  expect(p.fetchMock.mock.calls[1][1].headers['If-None-Match']).toBe('test-etag');
+  p.pending[0].respond(new Response(null, { status: 304 })); await flush();
+  expect(p.get('view-root').innerHTML).toBe(original); expect(p.get('connection-state').textContent).toBe('实时同步');
 });

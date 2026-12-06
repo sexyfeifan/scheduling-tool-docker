@@ -25,8 +25,8 @@ function createSqliteStore(options = {}) {
   const dataDir = options.dataDir || DATA_DIR;
   const backupDir = options.backupDir || BACKUP_DIR;
   const dbPath = path.join(dataDir, 'app.db');
-  const historyDailyLimit = Number(options.historyDailyLimit || HISTORY_DAILY_LIMIT);
-  const historyRetentionDays = Number(options.historyRetentionDays || HISTORY_RETENTION_DAYS);
+  const historyDailyLimit = Number(options.historyDailyLimit ?? HISTORY_DAILY_LIMIT);
+  const historyRetentionDays = Number(options.historyRetentionDays ?? HISTORY_RETENTION_DAYS);
 
   let db = null;
   let restoring = false;
@@ -166,8 +166,11 @@ function createSqliteStore(options = {}) {
     logger.info('旧 JSON 数据已一次性迁移，原文件和迁移前副本保留');
   }
 
-  function readSchedules() {
-    const rows = getDb().prepare('SELECT id, date, data FROM schedules ORDER BY date ASC').all();
+  function readSchedules({ startDate, endDate } = {}) {
+    const clauses = [], values = [];
+    if (startDate) { clauses.push('date >= ?'); values.push(startDate); }
+    if (endDate) { clauses.push('date <= ?'); values.push(endDate); }
+    const rows = getDb().prepare(`SELECT id, date, data FROM schedules${clauses.length ? ` WHERE ${clauses.join(' AND ')}` : ''} ORDER BY date ASC`).all(...values);
     return rows.map((r) => ({
       id: r.id,
       date: r.date,
@@ -193,19 +196,22 @@ function createSqliteStore(options = {}) {
       for (const date of existingDates) {
         if (!incomingDates.has(date)) del.run(date);
       }
+      incrementContentRevision();
     });
     txn();
   }
 
   function writeScheduleDate(date, id, projects) {
-    getDb().prepare('INSERT OR REPLACE INTO schedules (date, id, data) VALUES (?, ?, ?)')
-      .run(date, id, JSON.stringify(projects));
+    getDb().transaction(() => {
+      getDb().prepare('INSERT OR REPLACE INTO schedules (date, id, data) VALUES (?, ?, ?)').run(date, id, JSON.stringify(projects));
+      incrementContentRevision();
+    })();
     // Periodic WAL checkpoint to prevent WAL file from growing unbounded
     try { getDb().pragma('wal_checkpoint(PASSIVE)'); } catch (_) {}
   }
 
   function deleteScheduleDate(date) {
-    getDb().prepare('DELETE FROM schedules WHERE date = ?').run(date);
+    getDb().transaction(() => { getDb().prepare('DELETE FROM schedules WHERE date = ?').run(date); incrementContentRevision(); })();
   }
 
   function readSettings() {
@@ -218,6 +224,7 @@ function createSqliteStore(options = {}) {
     getDb().transaction(() => {
       getDb().prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run('main', JSON.stringify(normalized));
       getDb().prepare('INSERT OR REPLACE INTO version (key, value) VALUES (?, ?)').run('settings_revision', String(getSettingsRevision() + 1));
+      incrementContentRevision();
     })();
   }
 
@@ -233,6 +240,20 @@ function createSqliteStore(options = {}) {
 
   function rotateDataEpoch() {
     getDb().prepare('INSERT OR REPLACE INTO version (key, value) VALUES (?, ?)').run('data_epoch', generateId('dataset'));
+  }
+
+  function incrementContentRevision() {
+    getDb().prepare("INSERT INTO version (key, value) VALUES ('content_revision', '1') ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1").run();
+  }
+  function getContentRevision() { return getDb().prepare("SELECT value FROM version WHERE key = 'content_revision'").get()?.value || '0'; }
+  const historyKeys = new Set(['id', 'ts', 'action', 'date', 'detail', 'before_json', 'after_json', 'category', 'ip', 'user_agent']);
+  function decodeHistory(record) {
+    const { extra_json, ...known } = record;
+    return { ...(extra_json ? JSON.parse(extra_json) : {}), ...known };
+  }
+  function protectRestoredHistory() {
+    const max = getDb().prepare('SELECT COALESCE(MAX(id), 0) AS value FROM history').get().value;
+    getDb().prepare('INSERT OR REPLACE INTO version (key, value) VALUES (?, ?)').run('protected_history_id', String(max));
   }
 
   function readVersion() {
@@ -255,17 +276,18 @@ function createSqliteStore(options = {}) {
     try {
       const now = new Date();
       const todayStr = now.toISOString().slice(0, 10);
+      const protectedId = Number(getDb().prepare("SELECT value FROM version WHERE key = 'protected_history_id'").get()?.value || 0);
 
       // 控制单日记录上限，防止异常请求持续膨胀数据库。
       const todayCount = getDb().prepare(
-        "SELECT COUNT(*) as c FROM history WHERE ts LIKE ?"
-      ).get(todayStr + '%').c;
+        "SELECT COUNT(*) as c FROM history WHERE ts LIKE ? AND id > ?"
+      ).get(todayStr + '%', protectedId).c;
 
-      if (todayCount >= historyDailyLimit) {
+      if (historyDailyLimit > 0 && todayCount >= historyDailyLimit) {
         // 删除今天最早的记录，为新记录腾出空间
         const oldest = getDb().prepare(
-          "SELECT id FROM history WHERE ts LIKE ? ORDER BY ts ASC LIMIT 1"
-        ).get(todayStr + '%');
+          "SELECT id FROM history WHERE ts LIKE ? AND id > ? ORDER BY ts ASC LIMIT 1"
+        ).get(todayStr + '%', protectedId);
         if (oldest) {
           getDb().prepare('DELETE FROM history WHERE id = ?').run(oldest.id);
         }
@@ -288,7 +310,7 @@ function createSqliteStore(options = {}) {
       const retentionBoundary = new Date(
         now.getTime() - historyRetentionDays * 24 * 60 * 60 * 1000
       ).toISOString();
-      getDb().prepare('DELETE FROM history WHERE ts < ?').run(retentionBoundary);
+      if (historyRetentionDays > 0) getDb().prepare('DELETE FROM history WHERE ts < ? AND id > ?').run(retentionBoundary, protectedId);
     } catch (err) {
       logger.error(err, 'appendHistory failed');
     }
@@ -296,6 +318,7 @@ function createSqliteStore(options = {}) {
 
   function clearHistory() {
     getDb().prepare('DELETE FROM history').run();
+    getDb().prepare("DELETE FROM version WHERE key = 'protected_history_id'").run();
   }
 
   // 根据 action 描述自动推断旧记录的 category
@@ -333,7 +356,7 @@ function createSqliteStore(options = {}) {
       ).all(limit);
     }
     // 对旧记录自动推断 category
-    rows = rows.map(r => {
+    rows = rows.map(decodeHistory).map(r => {
       if (!r.category || r.category === '') {
         return { ...r, category: inferCategory(r) };
       }
@@ -349,12 +372,12 @@ function createSqliteStore(options = {}) {
   }
 
   function readAllHistory() {
-    return getDb().prepare('SELECT * FROM history ORDER BY id ASC').all();
+    return getDb().prepare('SELECT * FROM history ORDER BY id ASC').all().map(decodeHistory);
   }
 
   function replaceHistory(records = []) {
     const insert = getDb().prepare(
-      'INSERT INTO history (id, ts, action, date, detail, before_json, after_json, category, ip, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      'INSERT INTO history (id, ts, action, date, detail, before_json, after_json, category, ip, user_agent, extra_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
     const transaction = getDb().transaction(() => {
       getDb().prepare('DELETE FROM history').run();
@@ -370,7 +393,8 @@ function createSqliteStore(options = {}) {
           record.after_json || null,
           record.category || 'system',
           record.ip || null,
-          record.user_agent || null
+          record.user_agent || null,
+          JSON.stringify(Object.fromEntries(Object.entries(record).filter(([key]) => !historyKeys.has(key))))
         );
       }
     });
@@ -491,6 +515,7 @@ function createSqliteStore(options = {}) {
     getDiagnostics,
     getOperationalStatus,
     getReadinessStatus,
+    databaseQuickCheck,
     paths: {},
     readSchedules,
     readScheduleByDate,
@@ -501,6 +526,9 @@ function createSqliteStore(options = {}) {
     writeSettings,
     getSettingsRevision,
     getDataEpoch,
+    getContentRevision,
+    protectRestoredHistory,
+    getHistoryPolicy: () => ({ dailyLimit: historyDailyLimit, retentionDays: historyRetentionDays, importedHistoryProtected: true }),
     rotateDataEpoch,
     isRestoring: () => restoring,
     beginRestore() { if (restoring) throw Object.assign(new Error('恢复正在进行，请稍后重试'), { status: 423 }); restoring = true; },

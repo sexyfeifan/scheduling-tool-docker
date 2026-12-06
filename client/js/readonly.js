@@ -69,17 +69,22 @@ let eventSource = null;
 let refreshTimer = null;
 let searchTimer = null;
 let toastTimer = null;
+let lastPayload = null, lastEtag = '';
 
 const dataLoader = createLoadCoordinator({
     async request() {
         const response = await fetch(`/api/share/bootstrap?${shareQuery()}`, {
-            headers: { Accept: 'application/json' }, cache: 'no-store'
+            headers: { Accept: 'application/json', ...(lastEtag ? { 'If-None-Match': lastEtag } : {}) }, cache: 'no-store'
         });
+        if (response.status === 304 && lastPayload) return { ...lastPayload, unchanged: true };
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(payload.message || '无法读取分享排期');
+        payload.responseEtag = response.headers?.get('etag') || '';
         return payload;
     },
     onData(payload) {
+        if (payload.unchanged) return;
+        lastPayload = payload; lastEtag = payload.responseEtag || '';
         state.schedules = payload.schedules || {};
         state.settings = payload.settings || {};
         state.version = payload.version || '';

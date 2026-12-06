@@ -40,10 +40,13 @@ function readPositiveInteger(envName, fallback, maximum) {
   if (!Number.isInteger(parsed) || parsed <= 0) return fallback;
   return Math.min(parsed, maximum);
 }
+function readRetention(envName, fallback, maximum) {
+  return process.env[envName] === '0' ? 0 : readPositiveInteger(envName, fallback, maximum);
+}
 
 const BACKUP_RETENTION_COUNT = readPositiveInteger('BACKUP_RETENTION_COUNT', 30, 365);
-const HISTORY_DAILY_LIMIT = readPositiveInteger('HISTORY_DAILY_LIMIT', 200, 10000);
-const HISTORY_RETENTION_DAYS = readPositiveInteger('HISTORY_RETENTION_DAYS', 90, 3650);
+const HISTORY_DAILY_LIMIT = readRetention('HISTORY_DAILY_LIMIT', 200, 10000);
+const HISTORY_RETENTION_DAYS = readRetention('HISTORY_RETENTION_DAYS', 90, 3650);
 
 function validateRuntimeConfig(options = {}) {
   const adminPassword = String(options.backupPassword !== undefined ? options.backupPassword : BACKUP_PASSWORD);

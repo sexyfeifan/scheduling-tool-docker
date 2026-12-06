@@ -14,6 +14,7 @@ const write = (file, value) => fs.writeFileSync(path.join(root, file), value);
 const release = JSON.parse(read('version.json'));
 release.productVersion = version;
 release.npmVersion = `${version}.0`;
+release.releaseStatus = 'development';
 write('version.json', `${JSON.stringify(release, null, 2)}\n`);
 
 for (const file of ['server/package.json', 'server/package-lock.json']) {

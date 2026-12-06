@@ -96,10 +96,7 @@ function createSchedulesRouter({ store, sendUpdateToClients, requireEditAccess }
       return res.status(400).json({ message: '日期格式无效' });
     }
 
-    const schedules = store.readSchedules();
-    const filtered = (startDate && endDate)
-      ? schedules.filter((s) => s.date >= startDate && s.date <= endDate)
-      : schedules;
+    const filtered = store.readSchedules({ startDate, endDate });
 
     const payload = {};
     filtered.forEach((s) => { payload[s.date] = s.projects; });

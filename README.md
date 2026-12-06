@@ -1,6 +1,6 @@
 # 罐头场通告排期 — Docker 版本
 
-> 当前源码：**v3.84**（本地开发，未发布镜像）| 已发布镜像：`sexyfeifan/scheduling-tool:3.81`
+> 当前源码：**v3.85**（本地开发，未发布镜像）| 已发布镜像：`sexyfeifan/scheduling-tool:3.81`
 
 拍摄通告、人员调度和制作进度的 Docker 工作区，适合制片团队在 NAS 或服务器上共享排期。
 
@@ -12,7 +12,7 @@
 
 | 版本 | 来源 | 使用方式 |
 | --- | --- | --- |
-| 源码 **v3.81** | `codex/stabilization-v3.81`，本地版本标签 `v3.81` | 修复并发撤销、人员文本安全、只读刷新/搜索及超过一年历史的人员维护；保留 v3.80 全部功能，使用 `docker-compose.dev.yml` 隔离验收。 |
+| 源码 **v3.85** | `codex/productization-v3.82-v3.85`，注解标签 `v3.82`–`v3.85` | 完成备份安全、协同编辑、分钟时间、图片导出、人员列宽、备份中心与历史保护；使用 `docker-compose.dev.yml` 隔离验收。 |
 | 公开 Docker 镜像 **3.81** | `sexyfeifan/scheduling-tool:3.81`，Linux amd64 / arm64 | 2026-12-06 已上传并分别回拉启动验证；`latest` 指向同一摘要，默认 `docker-compose.yml` 已更新。 |
 
 源码和默认部署版本见 [version.json](version.json)。功能列表包含当前源码能力，新增功能和本地验收见 [CHANGELOG.md](CHANGELOG.md)，公开镜像见 [Docker Hub](https://hub.docker.com/r/sexyfeifan/scheduling-tool/tags)。
@@ -160,7 +160,7 @@ docker compose up -d
 
 ### 从源码构建
 
-先打开上述 v3.81 分支的本地检出，在含 `docker-compose.dev.yml` 的项目根目录运行：
+先打开上述 v3.85 分支的本地检出，在含 `docker-compose.dev.yml` 的项目根目录运行：
 
 ```bash
 # 必填：复制配置并设置至少 12 位管理员密码
@@ -193,7 +193,7 @@ docker compose pull && docker compose up -d
 docker compose -f docker-compose.dev.yml up -d --build
 
 # 只有明确批准发布时执行；版本须与 version.json 一致，运行质量门禁
-DOCKERHUB_NAMESPACE=sexyfeifan VERSION=3.81 bash scripts/docker-build-push.sh
+DOCKERHUB_NAMESPACE=sexyfeifan VERSION=3.85 bash scripts/docker-build-push.sh
 ```
 
 部署、API 和兼容性说明见 [部署指南](DEPLOYMENT_GUIDE.md)、[API 文档](docs/API.md)和[版本策略](VERSIONING.md)。数据结构版本为 3，备份格式为 2，更新前先备份现有数据。
@@ -246,9 +246,11 @@ DOCKERHUB_NAMESPACE=sexyfeifan VERSION=3.81 bash scripts/docker-build-push.sh
 ./scripts/release-check.sh
 node scripts/verify-backups.mjs /path/to/backup.json
 node scripts/verify-database-upgrade.mjs /path/to/app.db
+# 镜像验收可选：以只读方式挂载实际旧备份，全部恢复到临时数据库
+LEGACY_BACKUP_DIR=/path/to/old/backups SMOKE_PLATFORM=linux/arm64 bash scripts/verify-image-compatibility.sh sexyfeifan/scheduling-tool:3.85
 ```
 
-发布门禁会检查版本一致性、前端依赖图、Lint、完整依赖安全审计、上海/UTC 双时区测试和 Compose 配置。备份与数据库升级验证脚本都只操作隔离临时副本，不修改工作区或生产数据。
+发布门禁会检查版本一致性、前端依赖图、Lint、完整依赖安全审计、上海/UTC 双时区测试、六个历史版本数据库与备份兼容、Compose 配置；镜像发布另执行桌面/手机浏览器回归。备份与数据库升级验证脚本都只操作隔离临时副本，不修改工作区或生产数据。
 
 ---
 
@@ -279,8 +281,8 @@ node scripts/verify-database-upgrade.mjs /path/to/app.db
 | `CORS_ORIGINS` | 空 | 允许的跨域来源，逗号分隔；空表示仅同源 |
 | `TRUST_PROXY` | 空 | 可信反向代理层数/规则；仅在明确使用代理时设置 |
 | `BACKUP_RETENTION_COUNT` | `30` | 自动备份保留份数（1–365） |
-| `HISTORY_DAILY_LIMIT` | `200` | 单日操作历史最多保留条数（1–10000） |
-| `HISTORY_RETENTION_DAYS` | `90` | 操作历史保留天数（1–3650） |
+| `HISTORY_DAILY_LIMIT` | `200` | 新操作单日最多保留条数（0–10000；0 关闭此项清理）；恢复导入的历史受保护 |
+| `HISTORY_RETENTION_DAYS` | `90` | 新操作保留天数（0–3650；0 关闭此项清理）；恢复导入的历史受保护 |
 | `BUILD_DATE` | 自动生成 | 镜像构建日期（Dockerfile ARG 注入）|
 
 ## 数据持久化

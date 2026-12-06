@@ -48,7 +48,8 @@ function inspectBackupDocument(rawBackup) {
 
   const isCurrentFormat = rawBackup.format === BACKUP_FORMAT;
   if (rawBackup.format && !isCurrentFormat) throw new Error('不支持的备份格式');
-  if (Number(rawBackup.dataSchemaVersion || 0) > SCHEMA_VERSION) throw new Error('不支持的未来数据版本');
+  const schemaVersion = Number(rawBackup.dataSchemaVersion || 0);
+  if (!Number.isInteger(schemaVersion) || schemaVersion < 0 || schemaVersion > SCHEMA_VERSION) throw new Error('不支持的数据版本');
   const warnings = [];
   let source;
   let sourceAppVersion;
@@ -56,7 +57,7 @@ function inspectBackupDocument(rawBackup) {
 
   if (isCurrentFormat) {
     backupFormatVersion = Number(rawBackup.backupFormatVersion || 0);
-    if (backupFormatVersion < 1 || backupFormatVersion > BACKUP_FORMAT_VERSION) {
+    if (!Number.isInteger(backupFormatVersion) || backupFormatVersion < 1 || backupFormatVersion > BACKUP_FORMAT_VERSION) {
       throw new Error(`不支持的备份格式版本: ${rawBackup.backupFormatVersion}`);
     }
     source = rawBackup.data;
@@ -80,6 +81,16 @@ function inspectBackupDocument(rawBackup) {
   const settings = normalizeSettingsPayload(source.settings);
   const schedules = normalizeScheduleList(source.schedules, { preserve: true });
   const history = Array.isArray(source.history) ? source.history : [];
+  const sourceSettings = Array.isArray(source.settings) ? source.settings[0] : source.settings;
+  const omissions = [];
+  for (const [section, keys] of [['access', ['editPasswordHash', 'shareToken', 'sharePath', 'shareEnabled']], ['webhook', ['url']]]) {
+    for (const key of keys) if (!Object.hasOwn(sourceSettings[section] || {}, key)) omissions.push(`${section}.${key}`);
+  }
+  if (omissions.length) warnings.push('此备份缺少部分访问控制或 Webhook 私密字段，恢复时保留当前对应配置');
+  if (!Object.hasOwn(source, 'history')) warnings.push('此备份未包含操作历史，恢复时保留当前历史记录');
+  const metadataKeys = new Set(['settings', 'schedules', 'history', 'version', 'appVersion', 'createdAt', 'backupDate', 'exportDate', 'exportedAt', 'sourceAppVersion', 'format', 'backupFormatVersion', 'dataSchemaVersion', 'manifest', 'reason']);
+  const extensions = Object.fromEntries(Object.entries(source).filter(([key]) => !metadataKeys.has(key)));
+  if (Object.keys(extensions).length) settings.legacyBackupExtensions = { ...settings.legacyBackupExtensions, [checksum(extensions)]: extensions };
   const payload = { settings, schedules, history };
   const summary = summarize(payload);
 
@@ -98,7 +109,9 @@ function inspectBackupDocument(rawBackup) {
     payload,
     sourceAppVersion,
     summary,
-    warnings
+    warnings,
+    omissions,
+    historyOmitted: !Object.hasOwn(source, 'history')
   };
 }
 

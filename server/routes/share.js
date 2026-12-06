@@ -60,6 +60,9 @@ function createShareRouter({ openShareEventStream, store }) {
   }
 
   router.get('/bootstrap', requireShareAccess, (req, res) => {
+    const etag = `W/"${APP_VERSION}-${store.getDataEpoch()}-${store.getContentRevision()}"`;
+    res.setHeader('ETag', etag);
+    if (req.get('if-none-match') === etag) return res.status(304).end();
     const schedules = store.readSchedules();
     const scheduleMap = {};
     schedules.forEach((item) => {

@@ -114,3 +114,15 @@ test('backs up and previews a recovery point through the administrator interface
   await page.locator('.restore-backup-btn').first().click();
   await expect(page.locator('#backup-preview-modal')).toBeVisible(); await expect(page.locator('#backup-preview-body')).toContainText('项目总数');
 });
+
+test('renders historical role options as literal text in administrator settings', async ({ page, request }) => {
+  const settings = await (await request.get('/api/settings')).json();
+  const value = '</textarea><img data-role-injected="true" src="invalid"> & 原始人员';
+  const category = settings.roleCategories[0];
+  const response = await request.post('/api/settings', { data: { ...settings, [category.optionsKey || `commonCustom_${category.key}`]: [value], customRoleOptions: { ...settings.customRoleOptions, [category.key]: [value] } } });
+  expect(response.ok()).toBe(true);
+  await page.goto('/'); await page.locator('#admin-btn').click();
+  await page.locator('#admin-password-input').fill('browser-test-password'); await page.locator('#confirm-admin-password').click();
+  await expect(page.locator('.role-options-textarea').first()).toHaveValue(value);
+  await expect(page.locator('[data-role-injected]')).toHaveCount(0);
+});

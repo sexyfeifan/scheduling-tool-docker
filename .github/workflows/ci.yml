@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'codex/**']
   pull_request:
     branches: [main]
 
@@ -11,6 +11,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       
       - name: Use Node.js 22
         uses: actions/setup-node@v4
@@ -58,3 +60,6 @@ jobs:
       - name: Run desktop and mobile browser regression
         working-directory: server
         run: npm run test:browser
+
+      - name: Verify historical databases and backup roundtrips
+        run: node scripts/verify-release-compatibility.mjs

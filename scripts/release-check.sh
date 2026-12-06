@@ -16,6 +16,7 @@ npm run lint -- --quiet
 npm audit --audit-level=low
 TZ=Asia/Shanghai npm test -- --run --reporter=dot
 TZ=UTC npm test -- --run --reporter=dot
+node ../scripts/verify-release-compatibility.mjs
 
 cd "${ROOT_DIR}"
 BACKUP_PASSWORD=release-check-password docker compose config --quiet

@@ -28,7 +28,8 @@ it.each([
   { settings: {}, schedules: [{ date: '2026-12-01', projects: [{ name: '甲' }] }, { date: '2026-12-01', projects: [{ name: '乙' }] }] },
   { settings: {}, schedules: [], history: [{ action: 'missing timestamp' }] },
   { format: 'other-tool', settings: {}, schedules: [] },
-  { dataSchemaVersion: 999, settings: {}, schedules: [] }
+  { dataSchemaVersion: 999, settings: {}, schedules: [] },
+  { dataSchemaVersion: 'invalid-version', settings: {}, schedules: [] }
 ])('rejects invalid backup without creating a recovery snapshot or replacing any data: %j', async backup => {
   const ctx = await context();
   ctx.store.writeSchedules([{ date: '2026-12-01', projects: [{ id: 'keep', name: '必须保留' }] }]);
@@ -148,4 +149,35 @@ it('never includes private settings in a personnel-update event delivered to an 
     expect(text).not.toContain('synthetic-share-secret'); expect(text).not.toContain('synthetic-hook'); expect(text).not.toContain('editPasswordHash');
     expect(text).toContain('新名');
   } finally { abort.abort(); await reader.cancel().catch(() => {}); }
+});
+
+it('retries a failed first JSON import atomically instead of accepting half the old data', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'scheduling-json-retry-'));
+  const options = { dataDir: path.join(root, 'data'), backupDir: path.join(root, 'backups') };
+  const stores = [];
+  cleanups.push(async () => { for (const store of stores) if (store.db?.open) store.db.close(); await fs.rm(root, { recursive: true, force: true }); });
+  await fs.mkdir(options.dataDir);
+  await fs.writeFile(path.join(options.dataDir, 'schedules.json'), JSON.stringify({ '2026-12-01': [{ name: '完整迁移' }] }));
+  await fs.writeFile(path.join(options.dataDir, 'settings.json'), '{broken');
+  const first = storeModule.createSqliteStore(options); stores.push(first);
+  await expect(first.ensureBootstrapFiles()).rejects.toThrow();
+  expect(first.readSchedules()).toEqual([]);
+  expect(first.db.prepare("SELECT value FROM version WHERE key='legacy_json_state'").get().value).toBe('pending'); first.db.close();
+  await fs.writeFile(path.join(options.dataDir, 'settings.json'), JSON.stringify({ extension: { intact: true } }));
+  const second = storeModule.createSqliteStore(options); stores.push(second); await second.ensureBootstrapFiles();
+  expect(second.readSchedules()[0].projects[0].name).toBe('完整迁移');
+  expect(second.readSettings().extension).toEqual({ intact: true });
+  expect(second.db.prepare("SELECT value FROM version WHERE key='legacy_json_state'").get().value).toBe('complete');
+});
+
+it('retains duplicate legacy IDs and arbitrary previous ID metadata while assigning usable unique IDs', async () => {
+  const ctx = await context();
+  await ctx.backupService.restorePayload({ settings: {}, schedules: [{ date: '2026-12-01', projects: [
+    { id: 'same', name: '甲' }, { id: 'same', name: '乙', legacyFields: { originalProjectIds: { opaque: '旧扩展' } } }
+  ] }] });
+  const projects = ctx.store.readSchedules()[0].projects;
+  expect(new Set(projects.map(project => project.id)).size).toBe(2);
+  expect(projects[1].legacyFields.originalProjectIds).toEqual([{ opaque: '旧扩展' }, 'same']);
+  const document = ctx.backupService.exportBackupDocument(); await ctx.backupService.restorePayload(document);
+  expect(ctx.backupService.exportBackupDocument().data).toEqual(document.data);
 });

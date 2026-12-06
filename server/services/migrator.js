@@ -88,7 +88,8 @@ const SQLITE_MIGRATIONS = [
         let changed = false;
         projects.forEach((project) => {
           if (!project || typeof project !== 'object' || Array.isArray(project)) return;
-          let id = typeof project.id === 'string' ? project.id.trim().slice(0, 80) : '';
+          const originalId = project.id;
+          let id = typeof project.id === 'string' ? project.id.trim() : '';
           if (!id || usedIds.has(id)) {
             do {
               id = `project_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
@@ -99,10 +100,23 @@ const SQLITE_MIGRATIONS = [
             project.id = id;
             changed = true;
           }
+          if (originalId !== undefined && originalId !== project.id) {
+            const previous = project.legacyFields?.originalProjectIds;
+            project.legacyFields = { ...project.legacyFields,
+              originalProjectIds: [...new Set([...(Array.isArray(previous) ? previous : previous === undefined ? [] : [previous]), originalId])] };
+          }
           usedIds.add(id);
         });
         if (changed) update.run(JSON.stringify(projects), row.date);
       }
+    }
+  },
+  {
+    version: 5,
+    description: '保留历史记录中的扩展字段',
+    up: (db) => {
+      if (!db.prepare('PRAGMA table_info(history)').all().some(column => column.name === 'extra_json')) db.exec('ALTER TABLE history ADD COLUMN extra_json TEXT');
+      db.exec('CREATE INDEX IF NOT EXISTS history_ts_idx ON history(ts DESC)');
     }
   },
 ];

@@ -22,11 +22,13 @@ FROM node:22-alpine
 
 ARG BUILD_DATE
 ARG APP_VERSION
+ARG VCS_REF
 ENV BUILD_DATE=${BUILD_DATE}
 
 LABEL org.opencontainers.image.title="Scheduling Tool" \
       org.opencontainers.image.description="罐头场通告排期系统" \
       org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.source="https://github.com/sexyfeifan/Scheduling-Tool-Docker" \
       org.opencontainers.image.licenses="MIT"
 

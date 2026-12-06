@@ -1,5 +1,4 @@
 const express = require('express');
-const fs = require('fs').promises;
 
 const { asyncHandler } = require('../middleware/asyncHandler');
 const { timingSafeEqual } = require('../utils/normalize');
@@ -14,6 +13,7 @@ function createBackupRouter({ backupPassword, backupService, requireAdminPasswor
       return res.status(400).json({ valid: false, message: '请输入密码' });
     }
     const valid = timingSafeEqual(password, backupPassword);
+    res.locals.adminPasswordVerified = valid;
     if (valid) {
       addHistoryRecord(store, req, 'access', '密码验证', '管理员密码验证成功');
     } else {
@@ -58,7 +58,7 @@ function createBackupRouter({ backupPassword, backupService, requireAdminPasswor
     }
 
     await backupService.deleteBackup(req.body.backupPath);
-    res.json({ message: '备份已删除', backups: (await backupService.listBackups()).slice(0, 20) });
+    res.json({ message: '备份已删除', backups: await backupService.listBackups() });
   }));
 
   router.get('/backups/export', requireAdminPassword, (req, res) => {
@@ -68,16 +68,18 @@ function createBackupRouter({ backupPassword, backupService, requireAdminPasswor
   });
 
   router.post('/backups/inspect', requireAdminPassword, asyncHandler(async (req, res) => {
-    if (!req.body || !req.body.backup) {
+    if (!req.body || (!req.body.backup && !req.body.backupPath)) {
       return res.status(400).json({ message: '缺少备份数据' });
     }
-    const inspected = require('../services/backupFormat').inspectBackupDocument(req.body.backup);
+    const inspected = req.body.backupPath ? await backupService.inspectBackupPath(req.body.backupPath)
+      : require('../services/backupFormat').inspectBackupDocument(req.body.backup);
     res.json({
       backupFormatVersion: inspected.backupFormatVersion,
       createdAt: inspected.createdAt,
       dataSchemaVersion: inspected.dataSchemaVersion,
       sourceAppVersion: inspected.sourceAppVersion,
       summary: inspected.summary,
+      dateRange: { start: inspected.payload.schedules[0]?.date || null, end: inspected.payload.schedules.at(-1)?.date || null },
       warnings: inspected.warnings
     });
   }));
@@ -92,11 +94,11 @@ function createBackupRouter({ backupPassword, backupService, requireAdminPasswor
   }));
 
   router.get('/backups/:folder/:file', requireAdminPassword, asyncHandler(async (req, res) => {
-    const filePath = await backupService.resolveBackupFile(`/backups/${req.params.folder}/${req.params.file}`);
-    const data = await fs.readFile(filePath);
+    if (req.params.file !== 'backup.json') return res.status(400).json({ message: '无效的备份文件' });
+    const data = await backupService.readBackupPayload(`/backups/${req.params.folder}/backup.json`);
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Content-Disposition', 'attachment; filename=backup.json');
-    res.send(data);
+    res.json(data);
   }));
 
   router.get('/admin/snapshot', requireAdminPassword, (req, res) => {

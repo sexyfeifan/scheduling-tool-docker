@@ -184,7 +184,12 @@ function normalizeProjects(projects, options = {}) {
       }
       usedIds.add(id);
       const historical = existingIds.has(id);
-      return normalizeProject(project, { id, preserve: options.preserve || historical });
+      const normalized = normalizeProject(project, { id, preserve: options.preserve || historical });
+      if (options.preserve && project?.id !== undefined && project.id !== id) {
+        const previous = normalized.legacyFields?.originalProjectIds;
+        normalized.legacyFields = { ...normalized.legacyFields, originalProjectIds: [...new Set([...(Array.isArray(previous) ? previous : previous === undefined ? [] : [previous]), project.id])] };
+      }
+      return normalized;
     })
     .filter((project) => options.preserve || project.name || existingIds.has(project.id))
     .slice(0, options.preserve ? Infinity : Math.max(500, existingProjects.length));

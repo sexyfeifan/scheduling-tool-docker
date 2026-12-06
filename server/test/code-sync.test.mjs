@@ -16,6 +16,7 @@ it('synchronizes matching code and annotated tags to both repositories, refuses 
   try {
     await fs.mkdir(path.join(workspace, 'scripts'), { recursive: true });
     await fs.copyFile(new URL('../../scripts/sync-code-remotes.sh', import.meta.url), path.join(workspace, 'scripts/sync-code-remotes.sh'));
+    await fs.copyFile(new URL('../../scripts/verify-release-source.mjs', import.meta.url), path.join(workspace, 'scripts/verify-release-source.mjs'));
     await fs.writeFile(path.join(workspace, 'version.json'), JSON.stringify({ productVersion: '3.81' }));
     git('init', '-q', '-b', 'codex/sync-test'); git('add', '.'); git('commit', '-qm', 'isolated test release'); git('tag', '-am', 'isolated v3.81', 'v3.81');
     for (const remote of ['origin', 'forgejo']) {
@@ -29,6 +30,13 @@ it('synchronizes matching code and annotated tags to both repositories, refuses 
       expect(git('--git-dir', path.join(temp, remote), 'rev-parse', 'refs/tags/v3.81')).toBe(git('rev-parse', 'refs/tags/v3.81'));
     }
     expect(sync('--verify-only').status).toBe(0);
+    await fs.writeFile(path.join(workspace, 'README.md'), 'Verified publication record.');
+    git('add', '.'); git('commit', '-qm', 'documentation after immutable release tag');
+    expect(sync('--verify-only').status).not.toBe(0); expect(sync().status).toBe(0);
+    const recorded = git('rev-parse', 'HEAD');
+    await fs.mkdir(path.join(workspace, 'server')); await fs.writeFile(path.join(workspace, 'server/app.js'), 'do not silently republish changed source');
+    git('add', '.'); git('commit', '-qm', 'untagged application change');
+    expect(sync().status).not.toBe(0); git('reset', '--hard', recorded);
     await fs.writeFile(path.join(workspace, 'uncommitted.txt'), 'do not publish this');
     expect(sync().status).not.toBe(0); await fs.unlink(path.join(workspace, 'uncommitted.txt'));
     const commit = git('rev-parse', 'HEAD');

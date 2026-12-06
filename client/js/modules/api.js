@@ -206,6 +206,8 @@ export function createApiClient({
         getBackups: () => request('/backups', {
             admin: true
         }),
+        getBackupStatus: () => request('/backups/status', { admin: true }),
+        inspectBackupPath: (backupPath) => request('/backups/inspect', { method: 'POST', admin: true, body: JSON.stringify({ backupPath }) }),
         deleteBackup: (backupPath) => request('/backups', {
             method: 'DELETE',
             admin: true,
