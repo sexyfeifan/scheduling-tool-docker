@@ -34,6 +34,8 @@
 
 发布完成后可追加单独的发布记录提交，更新 `publishedVersion`、Compose 和说明文档；版本标签仍指向实际构建的代码提交，不移动已发布标签。此类记录提交也应同步两个代码仓库，并分别核对分支与原版本标签。
 
+本项目 Forgejo 远端使用 `https://forgejo.iamfeifan.net:8443/sexyfeifan/scheduling-tool-docker.git`。Git 通过 macOS 钥匙串读取仅限本仓库读写的专用令牌，本地凭据配置启用 `useHttpPath`，按仓库路径匹配。令牌不写入 Git URL、脚本、文档或明文配置；旧的初始密码文件不再用于本项目同步。
+
 运行 `node scripts/verify-release-compatibility.mjs` 可从本地 v3.72/v3.80 标签提取真实旧版本代码，以虚构项目生成已填充数据库和备份，在隔离目录验证升级及恢复，不读取生产业务数据。需要为 Node.js 22 安装依赖并具有对应历史标签。
 
 ## 回退
