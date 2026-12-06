@@ -40,7 +40,7 @@ export default [
     }
   },
   {
-    files: ['client/**/*.js'],
+    files: ['client/**/*.js', 'server/browser-tests/**/*.mjs'],
     languageOptions: {
       sourceType: 'module',
       globals: {

@@ -46,6 +46,14 @@
             </nav>
 
             <div class="ro-tools">
+                <label id="personnel-width-control" class="ro-width-control" hidden>
+                    <span class="sr-only">人员排期日期列宽</span>
+                    <select id="personnel-column-width" aria-label="人员排期日期列宽">
+                        <option value="140">紧凑列宽</option>
+                        <option value="180" selected>舒适列宽</option>
+                        <option value="240">加宽列宽</option>
+                    </select>
+                </label>
                 <label class="ro-search">
                     <span aria-hidden="true">⌕</span>
                     <input id="schedule-search" type="search" maxlength="80" placeholder="搜索项目、地点或人员" autocomplete="off">

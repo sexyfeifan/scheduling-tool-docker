@@ -363,6 +363,14 @@ body.view-week .day-column.today-highlight {
     box-shadow: 0 7px 16px rgba(61, 52, 40, 0.1);
 }
 
+.project-card:focus-visible { outline: 3px solid rgba(25, 200, 185, .65); outline-offset: 3px; }
+.project-card:has(.card-more[open]) { position: relative; z-index: 30; }
+.project-card .project-title > span:first-child { min-width: 0; font-weight: 750; }
+.project-card .staff-name { overflow-wrap: anywhere; }
+.project-card .project-location { max-width: 100%; overflow-wrap: anywhere; }
+.project-card .workflow-progress { line-height: 1.5; }
+@media (prefers-reduced-motion: reduce) { .project-card { transition: none; animation: none; } .project-card:hover { transform: none; } }
+
 .project-card.dragging {
     opacity: 0.55;
     transform: scale(0.98);

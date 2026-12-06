@@ -6,7 +6,7 @@ import { createWorkflowEditor } from './modules/workflowEditor.js';
 import { getPersonnelChoices, renderPersonnelChoices } from './modules/personnelManagement.js';
 import { workflowSummary } from '../../shared/workflow.mjs';
 import { getProjectPeople } from '../../shared/personnel.mjs';
-import { renderToCanvas as html2canvas, captureImagePages, showImagePages } from './modules/exportImage.js';
+import { captureImagePages, showImagePages } from './modules/exportImage.js';
 import { getMonday, formatDate, formatMonthDay, getWeekDates, getWeekNumber } from './modules/date.js';
 import { createDefaultFilters, matchesProjectFilters } from './modules/filters.js';
 import { createUndoManager, createUndoSnapshot } from './modules/undo.js';
@@ -186,6 +186,7 @@ const exportCanvas = document.getElementById('export-canvas');
 const downloadImageBtn = document.getElementById('download-image');
 const openInNewTabBtn = document.getElementById('open-in-new-tab');
 let lastExportDataUrl = null;
+let exportGeneration = 0;
 let lastExportFileName = '通告排期.png';
 const cancelExportBtn = document.getElementById('cancel-export');
 const backupPreviewModal = document.getElementById('backup-preview-modal');
@@ -1461,6 +1462,9 @@ function createProjectCard(project, dateStr, projectIndex) {
     card.dataset.date = dateStr;
     card.dataset.index = projectIndex;
     card.dataset.projectId = project.id;
+    card.tabIndex = 0;
+    card.setAttribute('role', 'button');
+    card.setAttribute('aria-label', `${project.name || '未命名项目'}，${dateStr}，${project.startTime || '时间待定'}，打开详情`);
     card.dataset.status = project.status || '待确认';
     if (project.type) card.dataset.type = project.type;
     
@@ -1501,7 +1505,7 @@ function createProjectCard(project, dateStr, projectIndex) {
             const val = getStoredRoleValue(project, cat.key);
             if (val) {
                 const c = ROLE_STAFF_COLORS[cat.key] || '#999';
-                const names = String(val).split(/、|，|,|\//).map(n => n.trim()).filter(Boolean);
+                const names = parseStoredOptionValues(val, getRoleOptions(window.__currentSettings || {}, cat));
                 const makeDot = () => `<span class="staff-dot" style="display:inline-block;width:7px;height:7px;min-width:7px;border-radius:50%;background:${c}">&nbsp;</span>`;
                 const makePair = (n) => `<span class="staff-pair">${makeDot()}<span class="staff-name">${escapeHtml(n)}</span></span>`;
                 if (names.length <= 2) {
@@ -1543,7 +1547,7 @@ function createProjectCard(project, dateStr, projectIndex) {
     
     card.innerHTML = `
         <div class="project-title">
-            <span>${escapeHtml(project.name)}</span>
+            <span title="${escapeAttr(project.name)}">${escapeHtml(project.name)}</span>
             <details class="card-more">
                 <summary aria-label="打开项目操作菜单" title="更多操作">•••</summary>
                 <div class="card-menu">
@@ -1573,6 +1577,10 @@ function createProjectCard(project, dateStr, projectIndex) {
     }
     // 添加点击事件
     if (!writeLocked) {
+        card.addEventListener('keydown', event => {
+            if (event.target !== card || !['Enter', ' '].includes(event.key)) return;
+            event.preventDefault(); editProject(dateStr, projectIndex);
+        });
         card.addEventListener('click', (e) => {
             if (e.target.closest('.card-more')) return;
             editProject(dateStr, projectIndex);
@@ -4817,6 +4825,8 @@ function showExportModal() {
 
 // 在canvas上绘制排期表（支持跨周导出）
 async function drawScheduleToCanvas() {
+    const generation = ++exportGeneration;
+    lastExportDataUrl = null;
     // 确定日期范围
     let startDate, endDate;
     const isCrossWeek = exportCrossWeekCheckbox && exportCrossWeekCheckbox.checked;
@@ -4830,6 +4840,11 @@ async function drawScheduleToCanvas() {
         endDate = weekDates[6];
     }
 
+    if (!Number.isFinite(startDate.getTime()) || !Number.isFinite(endDate.getTime()) || endDate < startDate || (endDate - startDate) / 86400000 >= 366) {
+        downloadImageBtn.disabled = true; openInNewTabBtn.disabled = true;
+        downloadImageBtn.textContent = '下载图片'; openInNewTabBtn.textContent = '在新标签页打开';
+        showToast('请选择有效日期，单次最多导出 366 天', 'warning'); return;
+    }
     // 生成所有日期
     const allDates = [];
     const d = new Date(startDate);
@@ -5012,58 +5027,33 @@ async function drawScheduleToCanvas() {
 
     await waitForCardIcons(tempContainer);
 
-    const isMobileExport = window.innerWidth <= 1023 || /Android|iPhone|iPad|iPod/.test(navigator.userAgent);
-    html2canvas(tempContainer, {
-        scale: isMobileExport ? 1.5 : 2,
-        useCORS: true,
-        backgroundColor: '#f5f5f7',
-        logging: false,
-        allowTaint: true,
-        foreignObjectRendering: false,
-        removeContainer: false
-    }).then(canvas => {
-        const exportCtx = exportCanvas.getContext('2d');
-        exportCanvas.width = canvas.width;
-        exportCanvas.height = canvas.height;
-
-        // 先填充背景色，确保没有透明区域
-        exportCtx.fillStyle = '#f5f5f7';
-        exportCtx.fillRect(0, 0, canvas.width, canvas.height);
-
-        // 再绘制canvas内容
-        exportCtx.drawImage(canvas, 0, 0);
-
-        // 存储高清dataUrl供下载和新标签页使用
-        lastExportDataUrl = canvas.toDataURL('image/png');
-        const s = formatDate(startDate);
-        const e = formatDate(endDate);
-        lastExportFileName = `通告排期_${s}_${e}.png`;
-
-        // 更新预览canvas
-        const previewEl = document.getElementById('export-canvas');
-        if (previewEl) {
-            const maxW = 600;
-            const ratio = maxW / canvas.width;
-            previewEl.width = Math.round(canvas.width * ratio);
-            previewEl.height = Math.round(canvas.height * ratio);
-            const ctx = previewEl.getContext('2d');
-            ctx.drawImage(canvas, 0, 0, previewEl.width, previewEl.height);
+    const isMobileExport = window.innerWidth <= 1023;
+    try {
+        const pages = await captureImagePages(tempContainer, { scale: isMobileExport ? 1.5 : 2, backgroundColor: '#f5f5f7' });
+        if (generation !== exportGeneration) return;
+        const label = `通告排期_${formatDate(startDate)}_${formatDate(endDate)}`;
+        if (pages.length > 1) {
+            exportModal.style.display = 'none';
+            showImagePages(pages, label);
+        } else {
+            lastExportDataUrl = pages[0].url;
+            lastExportFileName = `${label}.png`;
+            const image = new Image();
+            await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; image.src = pages[0].url; });
+            if (generation !== exportGeneration) return;
+            exportCanvas.width = Math.min(600, image.naturalWidth);
+            exportCanvas.height = Math.round(image.naturalHeight * exportCanvas.width / image.naturalWidth);
+            exportCanvas.getContext('2d').drawImage(image, 0, 0, exportCanvas.width, exportCanvas.height);
+            downloadImageBtn.disabled = false; openInNewTabBtn.disabled = false;
         }
-
-        document.body.removeChild(tempContainer);
-        downloadImageBtn.disabled = false;
-        openInNewTabBtn.disabled = false;
-        downloadImageBtn.textContent = '下载图片';
-        openInNewTabBtn.textContent = '在新标签页打开';
-    }).catch(error => {
-        console.error('导出图片时出错:', error);
-        if (tempContainer.parentNode) document.body.removeChild(tempContainer);
-        downloadImageBtn.disabled = false;
-        openInNewTabBtn.disabled = false;
-        downloadImageBtn.textContent = '下载图片';
-        openInNewTabBtn.textContent = '在新标签页打开';
-        showToast('导出图片时出错，请重试', 'error');
-    });
+    } catch (error) {
+        if (generation === exportGeneration) showToast(error.message || '导出图片时出错，请重试', 'error');
+    } finally {
+        tempContainer.remove();
+        if (generation === exportGeneration) {
+            downloadImageBtn.textContent = '下载图片'; openInNewTabBtn.textContent = '在新标签页打开';
+        }
+    }
 }
 
 // 下载图片（兼容 iOS Safari）

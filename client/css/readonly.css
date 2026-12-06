@@ -196,6 +196,8 @@ select:focus-visible {
 
 .ro-search input { padding: 8px 14px 8px 38px; }
 .ro-search input::placeholder { color: #a79d90; }
+.ro-width-control select { min-height: 40px; max-width: 140px; padding: 8px; border: 1px solid var(--ro-border); border-radius: 12px; color: var(--ro-ink); background: var(--ro-surface); }
+.ro-width-control[hidden] { display: none; }
 .ro-status-filter select { padding: 8px 34px 8px 12px; cursor: pointer; }
 .ro-tool-btn { padding: 7px 13px; font-size: 13px; font-weight: 700; }
 .ro-refresh { width: 40px; padding: 0; font-size: 19px; }
@@ -319,7 +321,7 @@ select:focus-visible {
 .ro-month-more { padding: 3px 5px; color: var(--ro-muted); font-size: 10px; }
 
 .ro-personnel-table { display: grid; width: max-content; min-width: 100%; }
-.ro-personnel-row { display: grid; grid-template-columns: 180px repeat(var(--days), 140px); min-width: max-content; border-bottom: 1px solid var(--ro-border); }
+.ro-personnel-row { display: grid; grid-template-columns: 180px repeat(var(--days), var(--person-day-width, 180px)); min-width: max-content; border-bottom: 1px solid var(--ro-border); }
 .ro-personnel-row.header { position: sticky; top: 0; z-index: 6; background: #eee7da; }
 .ro-person-cell { min-height: 62px; padding: 7px; border-right: 1px solid var(--ro-border); font-size: 10px; }
 .ro-person-cell.name { position: sticky; left: 0; z-index: 3; display: flex; align-items: center; gap: 7px; border-right: 1px solid rgba(121, 79, 39, 0.22); background: #fffdf8; font-size: 12px; font-weight: 800; }
@@ -385,6 +387,7 @@ body.exporting .ro-person-tag { transition: none !important; }
     .ro-date-nav { order: 1; }
     .ro-view-tabs { order: 2; margin-left: auto; }
     .ro-tools { order: 3; display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; }
+    .ro-width-control { grid-column: 1 / -1; }
     .ro-search { min-width: 0; }
     .ro-status-filter { display: none; }
     .ro-tool-btn { padding-inline: 11px; }
@@ -411,7 +414,7 @@ body.exporting .ro-person-tag { transition: none !important; }
     .ro-timeline-item { grid-template-columns: 46px minmax(0, 1fr); gap: 7px; }
     .ro-month { min-width: 700px; }
     .ro-month-cell { min-height: 125px; }
-    .ro-personnel-row { grid-template-columns: 135px repeat(var(--days), 116px); }
+    .ro-personnel-row { grid-template-columns: 135px repeat(var(--days), var(--person-day-width, 180px)); }
     .ro-footer { padding: 3px 14px max(18px, env(safe-area-inset-bottom)); }
     .ro-detail-grid { grid-template-columns: 1fr; }
     .ro-detail-field.wide { grid-column: auto; }

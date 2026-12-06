@@ -61,6 +61,10 @@ const elements = {
 
 const sharePath = window.location.pathname.replace(/^\/+|\/+$/g, '');
 const shareToken = new URLSearchParams(window.location.search).get('token') || '';
+let personnelColumnWidth = 180;
+try { const value = Number(window.localStorage?.getItem('scheduling-personnel-column-width')); if ([140, 180, 240].includes(value)) personnelColumnWidth = value; } catch (_) { /* Private browsing can disable storage. */ }
+document.getElementById('personnel-column-width').value = String(personnelColumnWidth);
+document.body.style.setProperty?.('--person-day-width', `${personnelColumnWidth}px`);
 let eventSource = null;
 let refreshTimer = null;
 let searchTimer = null;
@@ -395,6 +399,7 @@ function wireProjectDetails() {
 }
 
 function render() {
+    document.getElementById('personnel-width-control').hidden = state.activeView !== 'personnel';
     if (!state.loaded) return;
     const [start, end] = currentRange();
     const entries = state.activeView === 'timeline' ? timelineEntries(state.schedules, formatDate(start), formatDate(end), projectMatches) : entriesInRange(start, end);
@@ -556,6 +561,13 @@ async function exportCurrentView() {
 }
 
 function setupInteractions() {
+    document.getElementById('personnel-column-width').addEventListener('change', event => {
+        const width = Number(event.target.value);
+        if (![140, 180, 240].includes(width)) return;
+        personnelColumnWidth = width;
+        document.body.style.setProperty('--person-day-width', `${width}px`);
+        try { window.localStorage?.setItem('scheduling-personnel-column-width', String(width)); } catch (_) { /* Keep the in-memory preference. */ }
+    });
     document.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => switchView(button.dataset.view)));
     document.getElementById('date-prev').addEventListener('click', () => navigate(-1));
     document.getElementById('date-next').addEventListener('click', () => navigate(1));

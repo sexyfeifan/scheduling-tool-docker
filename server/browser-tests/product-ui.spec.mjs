@@ -1,0 +1,116 @@
+import { test, expect } from '@playwright/test';
+
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+test.beforeEach(async ({ request }) => {
+  await request.post('/api/settings/access', { headers: { 'x-admin-password': 'browser-test-password' }, data: { shareEnabled: true, sharePath: 'canbox' } });
+});
+
+test('personnel width preferences keep long names accessible and survive a reload', async ({ page, request }, info) => {
+  const name = `长项目名称完整查看_${Date.now()}_用于验证人员日历列宽和详情展示`;
+  await request.post('/api/schedules/projects', { data: { date: today(), project: { name, director: '列宽验证人员' } } });
+  await page.goto('/canbox'); await page.getByRole('button', { name: '人', exact: true }).click();
+  const width = page.getByRole('combobox', { name: '人员排期日期列宽' });
+  await width.selectOption('240');
+  const cell = page.locator('.ro-personnel-row.header .ro-person-cell').nth(1);
+  expect(await cell.evaluate(element => element.getBoundingClientRect().width)).toBe(240);
+  const project = page.locator('.ro-person-tag').filter({ hasText: name }).first();
+  await expect(project).toHaveAttribute('title', name); await project.click();
+  await expect(page.locator('#detail-title')).toHaveText(name);
+  await page.locator('#detail-close').click();
+  await page.screenshot({ path: info.outputPath('personnel-wide.png'), fullPage: false });
+  await page.reload(); await page.getByRole('button', { name: '人', exact: true }).click();
+  await expect(width).toHaveValue('240');
+  expect(await page.locator('.ro-personnel-scroll').evaluate(element => element.scrollWidth)).toBeGreaterThan(6000);
+});
+
+for (const [background, pixel] of [['rgb(234,217,221)', [234,217,221,255]], ['rgba(236,72,153,0.12)', [247,227,230,255]]]) test(`exports the exact card background ${background} without a white action capsule`, async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async background => {
+    const { captureImagePages } = await import('/js/modules/exportImage.js');
+    const sample = document.createElement('div'); sample.className = 'project-card'; sample.dataset.exportReview = 'true';
+    sample.style.cssText = `width:320px;height:100px;background:${background};border:0;border-radius:0;padding:0;margin:0;`;
+    const surface = document.createElement('div'); surface.style.backgroundColor = '#f8f8f0'; surface.appendChild(sample);
+    sample.innerHTML = '<span class="transparent-review">文字</span><details class="card-more" open><summary>•••</summary><div class="card-menu">操作</div></details>';
+    document.body.appendChild(surface);
+    const original = window.html2canvas;
+    let menuRemoved = false, transparent = false;
+    window.html2canvas = (element, options) => original(element, { ...options, onclone(doc) {
+      options.onclone?.(doc);
+      const copy = doc.querySelector('.export-render-root [data-export-review]');
+      menuRemoved = !copy.querySelector('.card-more, .card-menu');
+      transparent = doc.defaultView.getComputedStyle(copy.querySelector('.transparent-review')).backgroundColor === 'rgba(0, 0, 0, 0)';
+    } });
+    try {
+      const pages = await captureImagePages(sample, { scale: 1 });
+      const image = new Image(); await new Promise(resolve => { image.onload = resolve; image.src = pages[0].url; });
+      const canvas = document.createElement('canvas'); canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+      const context = canvas.getContext('2d'); context.drawImage(image, 0, 0);
+      return { pixel: [...context.getImageData(300, 80, 1, 1).data], menuRemoved, transparent };
+    } finally { window.html2canvas = original; surface.remove(); }
+  }, background);
+  expect(result).toEqual({ pixel, menuRemoved: true, transparent: true });
+});
+
+test('toolbar menu remains above cards and the weekly image export completes without a password prompt', async ({ page, request, isMobile }) => {
+  await request.post('/api/schedules/projects', { data: { date: today(), project: { name: '周图片图标边界', type: '视频', platforms: ['微博', '抖音', 'B站', '视频号', '小红书'], orientations: ['横屏', '竖屏'] } } });
+  const prompts = []; page.on('dialog', async dialog => { prompts.push(dialog.message()); await dialog.dismiss(); });
+  await page.goto('/'); await page.locator('#toolbar-more summary').click();
+  expect(await page.locator('#heatmap-btn').evaluate(button => {
+    const rect = button.getBoundingClientRect(); return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)?.closest('#heatmap-btn') === button;
+  })).toBe(true);
+  if (isMobile) await page.locator('#mobile-export-image').click(); else await page.locator('#export-image').click();
+  await expect(page.locator('#download-image')).toBeEnabled({ timeout: 20000 });
+  expect(await page.locator('#export-canvas').evaluate(canvas => canvas.width * canvas.height)).toBeGreaterThan(100000);
+  expect(prompts).toEqual([]); await expect(page.locator('.export-render-root')).toHaveCount(0);
+});
+
+test('cards keep icons inside their borders and support keyboard editing', async ({ page, request }) => {
+  const name = `卡片键盘验证_${Date.now()}`;
+  await request.post('/api/schedules/projects', { data: { date: today(), project: { name, platforms: ['微博', '抖音', 'B站', '视频号', '小红书'], orientations: ['横屏', '竖屏'] } } });
+  await page.goto('/');
+  const card = page.locator('.project-card').filter({ hasText: name }).filter({ visible: true }).first();
+  expect(await card.evaluate(element => {
+    const boundary = element.getBoundingClientRect();
+    return [...element.querySelectorAll('img[data-card-icon]')].every(image => { const box = image.getBoundingClientRect(); return box.width <= 20 && box.height <= 20 && box.left >= boundary.left && box.right <= boundary.right + 1; });
+  })).toBe(true);
+  await card.focus(); await page.keyboard.press('Enter');
+  await expect(page.locator('#project-modal')).toBeVisible(); await expect(page.locator('#project-name')).toHaveValue(name);
+});
+
+test('moves a card and copies it through the visible controls without losing its ID or extension fields', async ({ page, request, isMobile }) => {
+  const d = new Date(); const monday = new Date(d); monday.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  const date = value => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+  const sourceDate = isMobile ? today() : date(monday), name = `移动复制_${Date.now()}`;
+  const created = await (await request.post('/api/schedules/projects', { data: { date: sourceDate, project: { name, legacyFields: { retained: { value: 85 } } } } })).json();
+  await page.goto('/');
+  const card = page.locator('.project-card').filter({ hasText: name }).filter({ visible: true }).first();
+  if (!isMobile) {
+    await card.dragTo(page.locator('#tuesday'));
+    const tuesday = new Date(monday); tuesday.setDate(monday.getDate() + 1);
+    await expect.poll(async () => (await (await request.get('/api/schedules')).json())[date(tuesday)]?.some(project => project.id === created.project.id)).toBe(true);
+  }
+  await card.locator('summary').click(); await card.locator('.copy-btn').click();
+  await expect(page.locator('#copy-modal')).toBeVisible();
+  await page.locator('.copy-date-option').filter({ hasNot: page.locator('.selected') }).first().click();
+  await page.locator('#confirm-copy').click(); await expect(page.locator('#copy-modal')).not.toBeVisible();
+  const all = Object.values(await (await request.get('/api/schedules')).json()).flat().filter(project => project.name === name);
+  expect(all).toHaveLength(2); expect(new Set(all.map(project => project.id)).size).toBe(2);
+  expect(all.every(project => project.legacyFields.retained.value === 85)).toBe(true);
+});
+
+test('backs up and previews a recovery point through the administrator interface', async ({ page, request, isMobile }) => {
+  const created = await (await request.post('/api/backup', { headers: { 'x-admin-password': 'browser-test-password' } })).json();
+  await page.goto('/');
+  if (isMobile) {
+    const result = await page.evaluate(async backupPath => {
+      const { createApiClient } = await import('/js/modules/api.js');
+      return createApiClient({ getAdminPassword: () => 'browser-test-password' }).fetchBackupPayload(backupPath);
+    }, created.backupPath);
+    expect(result.format).toBe('scheduling-tool-backup'); return;
+  }
+  await page.locator('#admin-btn').click(); await page.locator('#admin-password-input').fill('browser-test-password'); await page.locator('#confirm-admin-password').click();
+  await expect(page.locator('#admin-unlocked-content')).toBeVisible();
+  await page.locator('[data-tab="backup"]').click();
+  await page.locator('.restore-backup-btn').first().click();
+  await expect(page.locator('#backup-preview-modal')).toBeVisible(); await expect(page.locator('#backup-preview-body')).toContainText('项目总数');
+});

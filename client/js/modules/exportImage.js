@@ -26,10 +26,43 @@ export async function waitForExportReady(root) {
 }
 
 function cleanExportDocument(doc) {
-    doc.querySelectorAll('.card-more, .card-actions, .delete-btn, .copy-btn, .empty-add-btn, .add-btn').forEach(el => el.remove());
+    doc.querySelectorAll('.card-more, .card-actions, .delete-btn, .copy-btn, .empty-add-btn, .add-btn, .notice-day-btn, .sort-day-btn').forEach(el => el.remove());
     doc.querySelectorAll('*').forEach(el => {
         el.style?.setProperty('animation', 'none', 'important');
         el.style?.setProperty('transition', 'none', 'important');
+    });
+    // html2canvas can composite an outer shadow over the card fill. Printed
+    // cards use their exact fill/border colors without decorative elevation.
+    doc.querySelectorAll('.project-card, .ro-card, .ro-person-tag, .ro-month-project').forEach(el => {
+        el.style.setProperty('box-shadow', 'none', 'important');
+    });
+}
+
+function opaqueBackground(element) {
+    const channels = [0, 0, 0]; let remaining = 1;
+    for (let node = element; node && remaining > 0.001; node = node.parentElement) {
+        const parts = getComputedStyle(node).backgroundColor.match(/[\d.]+/g)?.map(Number);
+        if (!parts || parts.length < 3) continue;
+        const alpha = parts[3] ?? 1;
+        for (let index = 0; index < 3; index++) channels[index] += parts[index] * alpha * remaining;
+        remaining *= 1 - alpha;
+    }
+    return `rgb(${channels.map(value => Math.round(value + 255 * remaining)).join(',')})`;
+}
+
+function bakeExportColors(source, clone) {
+    const originals = [source, ...source.querySelectorAll('*')];
+    const copies = [clone, ...clone.querySelectorAll('*')];
+    originals.forEach((element, index) => {
+        const copy = copies[index], style = getComputedStyle(element);
+        copy.style.color = style.color;
+        copy.style.borderColor = style.borderColor;
+        // Transparent text/icon wrappers must stay transparent; making them
+        // opaque is the source of the old white-capsule export regression.
+        if (element.matches('.project-card, .ro-card, .ro-person-tag, .ro-month-project, .badge-tag, .status-badge, .project-location')) {
+            const alpha = style.backgroundColor.match(/[\d.]+/g)?.map(Number);
+            if (alpha && (alpha[3] ?? 1) > 0) copy.style.backgroundColor = opaqueBackground(element);
+        }
     });
 }
 
@@ -47,7 +80,8 @@ export async function renderToCanvas(element, options = {}) {
     });
 }
 
-export async function captureImagePages(element, { backgroundColor = '#f8f8f0', scale = 2 } = {}) {
+export async function captureImagePages(element, { backgroundColor, scale = 2 } = {}) {
+    backgroundColor ||= opaqueBackground(element);
     const host = document.createElement('div');
     host.className = 'export-render-root';
     host.style.cssText = `position:absolute;left:0;top:-100000px;background:${backgroundColor};overflow:hidden;`;
@@ -65,8 +99,12 @@ export async function captureImagePages(element, { backgroundColor = '#f8f8f0', 
     clone.style.width = `${width}px`; clone.style.maxWidth = 'none'; clone.style.margin = '0';
     host.appendChild(clone); document.body.appendChild(host);
     try {
+        bakeExportColors(element, clone);
         await waitForExportReady(clone);
         const height = Math.ceil(Math.max(clone.scrollHeight, clone.getBoundingClientRect().height));
+        const pixelBudget = window.innerWidth <= 720 ? 24000000 : 48000000;
+        scale = Math.min(scale, Math.sqrt(pixelBudget / (width * height)));
+        if (scale < 0.75) throw new Error('内容过多，请缩小日期范围或按人员分批导出');
         const tiles = planImageTiles(width, height, scale);
         const pages = [];
         for (const tile of tiles) {
@@ -84,10 +122,12 @@ export async function captureImagePages(element, { backgroundColor = '#f8f8f0', 
 export function showImagePages(pages, title) {
     document.getElementById('image-pages-preview')?.remove();
     const overlay = document.createElement('div'); overlay.id = 'image-pages-preview'; overlay.className = 'image-pages-preview';
-    overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-label', title);
+    overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-label', title); overlay.setAttribute('aria-modal', 'true');
+    const previousFocus = document.activeElement;
+    const dismiss = () => { overlay.remove(); if (previousFocus?.isConnected) previousFocus.focus(); };
     const panel = document.createElement('div'); panel.className = 'image-pages-panel';
     const heading = document.createElement('h2'); heading.textContent = `${title} · ${pages.length} 张图片`; panel.appendChild(heading);
-    const close = document.createElement('button'); close.className = 'btn'; close.textContent = '关闭预览'; close.onclick = () => overlay.remove(); panel.appendChild(close);
+    const close = document.createElement('button'); close.className = 'btn'; close.textContent = '关闭预览'; close.onclick = dismiss; panel.appendChild(close);
     pages.forEach((page, index) => {
         const image = document.createElement('img'); image.src = page.url; image.alt = `${title} 第 ${index + 1} 张`;
         const link = document.createElement('a'); link.className = 'btn'; link.textContent = `下载第 ${index + 1} 张 (${page.width}×${page.height})`;
@@ -95,5 +135,12 @@ export function showImagePages(pages, title) {
         panel.append(image, link);
     });
     overlay.appendChild(panel); document.body.appendChild(overlay); close.focus();
-    overlay.addEventListener('keydown', event => { if (event.key === 'Escape') overlay.remove(); });
+    overlay.addEventListener('keydown', event => {
+        if (event.key === 'Escape') dismiss();
+        if (event.key === 'Tab') {
+            const controls = [...overlay.querySelectorAll('button, a[href]')], first = controls[0], last = controls.at(-1);
+            if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+            else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+        }
+    });
 }
