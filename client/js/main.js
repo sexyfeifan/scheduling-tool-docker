@@ -219,6 +219,9 @@ let currentYear = new Date().getFullYear();
 let currentEditingProject = null;
 let currentEditingDay = null;
 let projectSaveInFlight = false;
+let projectDraftInvalidated = false;
+let startTimeDirty = false;
+let settingsFormRevision;
 
 // 拖拽相关变量
 let dragSrcElement = null;
@@ -241,8 +244,27 @@ const undoManager = createUndoManager();
 const apiClient = createApiClient({
     baseUrl: '/api',
     getAdminPassword: () => adminPassword,
-    getEditPassword: () => editPassword
+    getEditPassword: () => editPassword,
+    onDataEpochChange: handleDataRestored
 });
+
+function handleDataRestored() {
+    undoManager.clear();
+    updateUndoButton();
+    if (projectModal.style.display === 'block') {
+        projectDraftInvalidated = true;
+        document.getElementById('project-save-status').textContent = '数据已恢复，当前草稿保留；请复制所需内容并重新打开项目后保存。';
+    }
+}
+
+function settingsFormIsOpen() {
+    return document.getElementById('admin-modal')?.style.display === 'block'
+        && document.getElementById('admin-unlocked-content')?.style.display !== 'none';
+}
+
+function timeInputValue(value) {
+    return typeof value === 'string' && /^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(value) ? value.padStart(5, '0') : '';
+}
 
 const scheduleLoader = createLoadCoordinator({
     request: () => apiClient.getSchedules(),
@@ -415,7 +437,7 @@ function collectDatesFromStates(...states) {
     return [...new Set(states.flatMap((state) => Object.keys(state || {})))];
 }
 
-async function syncScheduleDates(dateList, expectedState, targetState) {
+async function syncScheduleDates(dateList, expectedState, targetState, expectedEpoch) {
     const uniqueDates = [...new Set((dateList || []).filter(Boolean))];
     if (!uniqueDates.length) return;
     const changes = uniqueDates.map(date => ({
@@ -423,13 +445,13 @@ async function syncScheduleDates(dateList, expectedState, targetState) {
         projects: JSON.parse(JSON.stringify(targetState[date] || [])),
         expectedProjects: expectedState[date] || []
     }));
-    const result = await withEditAccess(() => apiClient.saveScheduleDates(changes));
+    const result = await withEditAccess(() => apiClient.saveScheduleDates(changes, expectedEpoch));
     scheduleData = result.schedules;
 }
 
 function pushUndoSnapshot(label, beforeState, afterState, dates) {
     const snapshot = createUndoSnapshot(label, beforeState, afterState, dates);
-    if (snapshot) undoManager.push(snapshot);
+    if (snapshot) undoManager.push({ ...snapshot, dataEpoch: apiClient.getDataEpoch() });
     updateUndoButton();
 }
 
@@ -443,9 +465,9 @@ async function undoLastChange() {
     const changedDates = collectDatesFromStates(snapshot.before, snapshot.after)
         .filter(date => JSON.stringify(snapshot.before[date] || []) !== JSON.stringify(snapshot.after[date] || []));
     try {
-        await syncScheduleDates(changedDates, snapshot.after, snapshot.before);
+        await syncScheduleDates(changedDates, snapshot.after, snapshot.before, snapshot.dataEpoch);
     } catch (error) {
-        undoManager.push(snapshot);
+        if (error.code !== 'DATA_RESTORED') undoManager.push(snapshot);
         updateUndoButton();
         throw error;
     }
@@ -617,7 +639,8 @@ function applyTemplateToForm(template) {
     const defaults = template.defaults || {};
     projectNameInput.value = defaults.name || projectNameInput.value;
     projectTypeSelect.value = defaults.type || '';
-    projectStartTimeSelect.value = defaults.startTime || '';
+    projectStartTimeSelect.value = timeInputValue(defaults.startTime);
+    startTimeDirty = true;
     projectLaodaoCheckbox.checked = Boolean(defaults.laodao);
 
     setCheckedValues(locationOptionsDiv, defaults.location || '');
@@ -1189,6 +1212,12 @@ const SSE_BASE_DELAY = 5000;
 
 function connectSSE() {
     const eventSource = new EventSource('/events');
+    eventSource.onopen = () => {
+        sseReconnectAttempts = 0;
+        loadScheduleData();
+        loadSettings({ preserveDraft: true });
+        loadTemplateData();
+    };
 
     eventSource.onmessage = function(event) {
         const data = JSON.parse(event.data);
@@ -1219,6 +1248,11 @@ function connectSSE() {
                 loadScheduleData();
                 break;
             case 'settingsUpdate':
+                if (settingsFormIsOpen()) {
+                    document.getElementById('settings-sync-status').textContent = '设置已在其他页面更新，当前草稿保留；保存时会检查冲突。';
+                    break;
+                }
+                apiClient.rememberSettingsRevision(data.settings.settingsRevision);
                 // 更新本地设置
                 window.__currentSettings = data.settings;
                 applyAppearanceSettings(data.settings);
@@ -1238,9 +1272,12 @@ function connectSSE() {
                 renderTemplateList();
                 break;
             case 'restoreComplete':
+                handleDataRestored();
+                if (data.dataEpoch) apiClient.rememberDataEpoch(data.dataEpoch);
+                scheduleLoader.invalidate();
                 // 备份恢复后重新拉取完整数据，避免本地状态残留
                 loadScheduleData();
-                loadSettings();
+                loadSettings({ preserveDraft: true });
                 loadTemplateData();
                 break;
         }
@@ -1499,7 +1536,7 @@ function createProjectCard(project, dateStr, projectIndex) {
     // 状态标签
     const statusClassMap = { '待确认': 'pending', '已确认': 'confirmed', '已完成': 'done', '取消': 'cancelled' };
     const statusClass = statusClassMap[project.status] || 'pending';
-    const statusBadge = `<span class="status-badge status-${statusClass}">${project.status || '待确认'}</span>`;
+    const statusBadge = `<span class="status-badge status-${statusClass}">${escapeHtml(project.status || '待确认')}</span>`;
     const locationBadge = project.location
         ? `<span class="project-location">📍 ${escapeHtml(project.location)}</span>`
         : '';
@@ -1804,6 +1841,8 @@ function setupEventListeners() {
     
     // 保存设置按钮
     if (saveSettingsBtn) saveSettingsBtn.addEventListener('click', saveSettings);
+    document.getElementById('reload-settings')?.addEventListener('click', () => loadSettings());
+    projectStartTimeSelect.addEventListener('input', () => { startTimeDirty = true; });
 
     // 添加职能按钮
     if (addRoleCategoryBtn) {
@@ -2185,6 +2224,9 @@ function setupEventListeners() {
 
 // 显示项目编辑模态框
 function showProjectModal(dayColumn = null) {
+    projectDraftInvalidated = false;
+    startTimeDirty = false;
+    document.getElementById('project-time-hint').textContent = '支持精确到分钟，留空表示未安排时间。';
     // 重置表单
     projectForm.reset();
     workflowEditor.load();
@@ -2335,11 +2377,13 @@ let editProjectGroupEntries = [];
 
 // 编辑项目
 function editProject(dateStr, projectIndex) {
+    projectDraftInvalidated = false;
+    startTimeDirty = false;
     document.getElementById('project-conflict-panel').hidden = true;
     document.getElementById('project-save-status').textContent = '';
     const project = scheduleData[dateStr][projectIndex];
     workflowEditor.load(project);
-    currentEditingProject = { date: dateStr, index: projectIndex, id: project.id, original: JSON.parse(JSON.stringify(project)) };
+    currentEditingProject = { date: dateStr, index: projectIndex, id: project.id, original: JSON.parse(JSON.stringify(project)), dataEpoch: apiClient.getDataEpoch() };
     
     // 更新选项
     updateProjectFormOptions(project);
@@ -2347,7 +2391,9 @@ function editProject(dateStr, projectIndex) {
     // 填充表单数据
     projectNameInput.value = project.name || '';
     projectDateInput.value = dateStr;
-    projectStartTimeSelect.value = project.startTime || '';
+    projectStartTimeSelect.value = timeInputValue(project.startTime);
+    document.getElementById('project-time-hint').textContent = project.startTime && !timeInputValue(project.startTime)
+        ? `历史时间：${project.startTime}。保存其他字段会原样保留，重新输入可替换。` : '支持精确到分钟，留空表示未安排时间。';
     
     // 设置拍摄地（单选）
     setCheckedValues(locationOptionsDiv, project.location || '');
@@ -2388,7 +2434,7 @@ function editProject(dateStr, projectIndex) {
     if (orientationOpts2) {
         orientationOpts2.querySelectorAll('.tag-btn').forEach(btn => btn.classList.remove('active'));
         (project.orientations || []).forEach(o => {
-            const btn = orientationOpts2.querySelector(`[data-value="${o}"]`);
+            const btn = [...orientationOpts2.querySelectorAll('[data-value]')].find(item => item.dataset.value === o);
             if (btn) btn.classList.add('active');
         });
     }
@@ -2441,6 +2487,7 @@ function editProject(dateStr, projectIndex) {
 // 保存项目
 async function saveProject() {
     if (projectSaveInFlight) return;
+    if (projectDraftInvalidated) { showToast('数据已恢复，草稿仍保留，请重新打开项目后保存', 'warning'); return; }
     let workflow;
     try { workflow = workflowEditor.read(); } catch (error) { showToast(error.message, 'warning'); return; }
     const beforeState = cloneScheduleState();
@@ -2450,7 +2497,7 @@ async function saveProject() {
     const project = {
         ...mergeProjectRoleValues(originalProject || {}, roleValues),
         workflow,
-        endTime: document.getElementById('project-end-time').value,
+        endTime: workflowEditor.readEndTime(),
         id: (originalProject && originalProject.id) || createProjectId(),
         name: projectNameInput.value,
         location: getCheckedValues(locationOptionsDiv),
@@ -2458,7 +2505,7 @@ async function saveProject() {
         isAdvertiser: projectAdvertiserCheckbox ? projectAdvertiserCheckbox.checked : false,
         advertiserNo: (projectAdvertiserCheckbox && projectAdvertiserCheckbox.checked && projectAdvertiserNoInput) ? projectAdvertiserNoInput.value.trim() : '',
         type: projectTypeSelect.value,
-        startTime: projectStartTimeSelect.value,
+        startTime: originalProject && !startTimeDirty ? originalProject.startTime || '' : projectStartTimeSelect.value,
         status: (document.getElementById('project-status') || {}).value || '已确认',
         platforms: (() => {
             const cb = document.getElementById('project-platform-enabled');
@@ -2479,7 +2526,7 @@ async function saveProject() {
     }
 
     // 验证项目名称长度，避免过长导致UI问题
-    if (project.name.length > 120) {
+    if (project.name.length > 120 && project.name !== originalProject?.name) {
         showToast('项目名称过长（最多120字符）', 'warning');
         return;
     }
@@ -2502,7 +2549,8 @@ async function saveProject() {
                 sourceDate: currentEditingProject.date,
                 date: projectDate,
                 project,
-                expectedProject: originalProject
+                expectedProject: originalProject,
+                expectedEpoch: currentEditingProject.dataEpoch
             });
             scheduleData = result.schedules;
             undoBefore = result.beforeSchedules;
@@ -2864,7 +2912,12 @@ async function showAdminModal() {
     if (adminPassword) {
         passwordSection.style.display = 'none';
         unlockedContent.style.display = 'flex';
-        const settings = window.__currentSettings || await settingAPI.getSettings();
+        const settings = await settingAPI.getSettings();
+        window.__currentSettings = settings;
+        settingsFormRevision = settings.settingsRevision;
+        document.getElementById('settings-sync-status').textContent = '';
+        applyAppearanceSettings(settings);
+        roleCategories = settings.roleCategories || [];
         renderRoleSettings(settings);
         updateProjectFormOptions();
         setupBackupEvents();
@@ -2903,6 +2956,9 @@ async function showAdminModal() {
                     unlockedContent.style.display = 'flex';
                     const settings = await settingAPI.getSettings();
                     window.__currentSettings = settings;
+                    settingsFormRevision = settings.settingsRevision;
+                    document.getElementById('settings-sync-status').textContent = '';
+                    applyAppearanceSettings(settings);
                     roleCategories = settings.roleCategories || [];
                     renderRoleSettings(settings);
                     renderProjectTypes();
@@ -2937,10 +2993,10 @@ async function showAdminModal() {
     modal.querySelectorAll('.admin-tab-btn').forEach(btn => {
         btn.onclick = () => {
             modal.querySelectorAll('.admin-tab-btn').forEach(b => b.classList.remove('active'));
-            modal.querySelectorAll('.admin-tab-panel').forEach(p => p.style.display = 'none');
+            modal.querySelectorAll('.admin-tab-panel').forEach(p => { p.style.display = 'none'; p.classList.remove('active'); });
             btn.classList.add('active');
             const panel = document.getElementById(`admin-tab-${btn.dataset.tab}`);
-            if (panel) panel.style.display = 'block';
+            if (panel) { panel.style.display = 'block'; panel.classList.add('active'); }
         };
     });
 
@@ -3770,10 +3826,9 @@ async function saveSettings() {
         return;
     }
 
-    roleCategories = cats;
-
     try {
         const payload = {
+            expectedRevision: settingsFormRevision,
             roleCategories: cats,
             customRoleOptions,
             platforms: [...platforms],
@@ -3793,6 +3848,8 @@ async function saveSettings() {
         window.__currentSettings = settings;
         applyAppearanceSettings(settings);
         roleCategories = settings.roleCategories || [];
+        settingsFormRevision = settings.settingsRevision;
+        document.getElementById('settings-sync-status').textContent = '';
 
         renderRoleSettings(settings);
         updateProjectFormOptions();
@@ -3801,15 +3858,19 @@ async function saveSettings() {
         if (settingsModal) settingsModal.style.display = 'none';
     } catch (error) {
         console.error('保存设置时出错:', error);
-        showToast('保存设置时出错，请重试', 'error');
+        document.getElementById('settings-sync-status').textContent = error.message;
+        showToast(error.message || '保存设置时出错，请重试', 'error');
     }
 }
 
 // 加载设置
-async function loadSettings() {
+async function loadSettings({ preserveDraft = false } = {}) {
+    if (preserveDraft && settingsFormIsOpen()) return;
     try {
         const settings = await settingAPI.getSettings();
         window.__currentSettings = settings;
+        settingsFormRevision = settings.settingsRevision;
+        document.getElementById('settings-sync-status').textContent = '';
         applyAppearanceSettings(settings);
         syncApiReadOnlyState(settings.apiReadOnly);
         roleCategories = settings.roleCategories || [];
@@ -4186,19 +4247,7 @@ function updateProjectFormOptions(projectData = null) {
 
 // 初始化开始时间选项
 function initStartTimeOptions() {
-    // 清空现有选项
-    projectStartTimeSelect.innerHTML = '<option value="">请选择开始时间</option>';
-    
-    // 生成每半小时的时间选项
-    for (let hour = 0; hour < 24; hour++) {
-        for (let minute = 0; minute < 60; minute += 30) {
-            const timeString = `${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}`;
-            const option = document.createElement('option');
-            option.value = timeString;
-            option.textContent = timeString;
-            projectStartTimeSelect.appendChild(option);
-        }
-    }
+    projectStartTimeSelect.value = '';
 }
 
 // 从API加载排期数据

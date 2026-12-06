@@ -15,23 +15,29 @@ function createSettingsRouter({ baseUrlFromRequest, requireAdminPassword, requir
   const router = express.Router();
 
   router.get('/', (req, res) => {
-    res.json(sanitizeSettingsForClient(store.readSettings()));
+    res.json({ ...sanitizeSettingsForClient(store.readSettings()), settingsRevision: store.getSettingsRevision() });
   });
 
   router.post('/', requireEditAccess, (req, res) => {
-    const currentSettings = store.readSettings();
-    const nextSettings = normalizeSettingsPayload({
-      ...currentSettings,
-      ...req.body,
-      access: currentSettings.access,
-      webhook: currentSettings.webhook,
-      apiReadOnly: currentSettings.apiReadOnly
-    });
+    const result = store.db.transaction(() => {
+      const { expectedRevision, settingsRevision: _settingsRevision, ...patch } = req.body || {};
+      if (expectedRevision !== undefined && (!Number.isInteger(expectedRevision) || expectedRevision !== store.getSettingsRevision())) return null;
+      const currentSettings = store.readSettings();
+      const nextSettings = normalizeSettingsPayload({
+        ...currentSettings,
+        ...patch,
+        access: currentSettings.access,
+        webhook: currentSettings.webhook,
+        apiReadOnly: currentSettings.apiReadOnly
+      });
 
-    store.writeSettings(nextSettings);
+      store.writeSettings(nextSettings);
+      return nextSettings;
+    }).immediate();
+    if (!result) return res.status(409).json({ code: 'SETTINGS_CONFLICT', message: '设置已在其他页面更新，当前草稿仍保留；请加载最新设置后重新修改' });
     addHistoryRecord(store, req, 'settings', '保存设置', '保存系统设置');
-    sendUpdateToClients({ type: 'settingsUpdate', settings: sanitizeSettingsForClient(nextSettings) });
-    res.json({ message: '设置已保存' });
+    sendUpdateToClients({ type: 'settingsUpdate', settings: sanitizeSettingsForClient(result) });
+    res.json({ message: '设置已保存', settingsRevision: store.getSettingsRevision() });
   });
 
   router.get('/access', requireAdminPassword, (req, res) => {

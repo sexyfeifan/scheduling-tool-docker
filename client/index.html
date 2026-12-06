@@ -289,9 +289,8 @@
                             </div>
                             <div class="form-group">
                                 <label for="project-start-time">开始时间</label>
-                                <select id="project-start-time">
-                                    <option value="">请选择开始时间</option>
-                                </select>
+                                <input id="project-start-time" type="time" step="60" aria-describedby="project-time-hint">
+                                <small id="project-time-hint" class="hint-text">支持精确到分钟，留空表示未安排时间。</small>
                             </div>
                         </div>
                     </section>
@@ -486,7 +485,7 @@
                 </div>
 
                 <!-- 设置标签页 -->
-                <div id="admin-tab-settings" class="admin-tab-panel">
+                <div id="admin-tab-settings" class="admin-tab-panel active">
                     <div class="settings-section">
                         <h3>常用项管理</h3>
                         <div id="role-settings-container"></div>
@@ -537,7 +536,9 @@
                     </div>
                     <div class="form-actions">
                         <button id="save-settings" class="btn primary">保存设置</button>
+                        <button id="reload-settings" class="btn" type="button">放弃草稿，加载最新设置</button>
                     </div>
+                    <p id="settings-sync-status" class="operation-status" role="status"></p>
                 </div>
 
                 <!-- 备份与恢复标签页 -->

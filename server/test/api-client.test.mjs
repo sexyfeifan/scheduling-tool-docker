@@ -11,6 +11,23 @@ afterEach(() => {
 });
 
 describe('browser API client', () => {
+  it('checks the settings revision captured on read and permits a form’s frozen revision', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ settingsRevision: 7 }), { headers: { 'content-type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock); const client = createApiClient({});
+    await client.getSettings(); await client.saveSettings({ commonLocations: ['甲'] });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).expectedRevision).toBe(7);
+    await client.saveSettings({ expectedRevision: 3 });
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body).expectedRevision).toBe(3);
+  });
+  it('does not roll back a restored dataset epoch when an old read completes late', async () => {
+    let resolve;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(r => { resolve = r; })));
+    const changed = vi.fn(); const client = createApiClient({ onDataEpochChange: changed });
+    client.rememberDataEpoch('before'); const pending = client.getSchedules();
+    client.rememberDataEpoch('restored');
+    resolve(new Response('{}', { headers: { 'content-type': 'application/json', 'x-data-epoch': 'before' } }));
+    await pending; expect(client.getDataEpoch()).toBe('restored'); expect(changed).toHaveBeenCalledTimes(1);
+  });
   it('previews old backup paths via the authenticated API without forwarding credentials to arbitrary URLs', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ data: { schedules: [] } }), { headers: { 'content-type': 'application/json' } }));
     vi.stubGlobal('fetch', fetchMock);

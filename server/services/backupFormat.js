@@ -117,6 +117,9 @@ function validateBackupData(source) {
     if (!record(row) || !isValidDateString(row.date) || dates.has(row.date) || !Array.isArray(row.projects)) throw new Error('备份日期无效、重复或项目列表损坏');
     dates.add(row.date);
     if (row.projects.some(project => !record(project) || typeof project.name !== 'string')) throw new Error('备份项目结构无效，不能跳过损坏项目');
+    for (const project of row.projects) {
+      if (['platforms', 'orientations'].some(key => project[key] !== undefined && !Array.isArray(project[key]))) throw new Error('备份项目列表字段损坏');
+    }
   }
   if (source.history !== undefined && (!Array.isArray(source.history)
     || source.history.some(item => !record(item) || !item.ts || !item.action))) throw new Error('备份历史记录损坏');

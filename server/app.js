@@ -27,6 +27,7 @@ const { createShareRouter, resolveShareAccess } = require('./routes/share');
 const { createBackupService } = require('./services/backupService');
 const { createSqliteStore } = require('./services/sqliteStore');
 const { addHistoryRecord } = require('./utils/historyHelper');
+const { sanitizeSettingsForClient } = require('./utils/normalize');
 
 function createApp(options = {}) {
   const app = express();
@@ -89,7 +90,8 @@ function createApp(options = {}) {
       origin(origin, callback) {
         callback(null, !origin || corsOrigins.includes(origin));
       },
-      allowedHeaders: ['Content-Type', 'x-admin-password', 'x-edit-password'],
+      allowedHeaders: ['Content-Type', 'x-admin-password', 'x-edit-password', 'x-data-epoch'],
+      exposedHeaders: ['X-Data-Epoch'],
       methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
     }));
   }
@@ -117,6 +119,8 @@ function createApp(options = {}) {
   }
 
   function sendUpdateToClients(data) {
+    if (data.type === 'restoreComplete') data = { ...data, dataEpoch: store.getDataEpoch() };
+    if (data.type === 'settingsUpdate') data = { ...data, settings: { ...sanitizeSettingsForClient(data.settings), settingsRevision: store.getSettingsRevision() } };
     connectedClients.forEach((client) => {
       client.write(`data: ${JSON.stringify(data)}\n\n`);
     });
@@ -216,6 +220,17 @@ function createApp(options = {}) {
   app.use('/api/restore', backupLimiter);
   // 分享接口必须在全局写入保护前声明：它只提供 GET，其他方法始终明确返回 405。
   app.use('/api/share', createShareRouter({ openShareEventStream, store }));
+  app.use('/api', (req, res, next) => {
+    const epoch = store.getDataEpoch();
+    res.setHeader('X-Data-Epoch', epoch);
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+      if (store.isRestoring()) return res.status(423).json({ code: 'RESTORE_IN_PROGRESS', message: '数据恢复正在进行，本次未写入，请保留草稿并稍后重试' });
+      if (req.path.startsWith('/schedules') && req.get('x-data-epoch') && req.get('x-data-epoch') !== epoch) {
+        return res.status(409).json({ code: 'DATA_RESTORED', message: '数据已恢复，旧操作已失效；草稿仍保留，请重新打开项目后再保存' });
+      }
+    }
+    next();
+  });
   app.use('/api', apiReadOnlyGuard);
 
   app.use('/api/schedules', createSchedulesRouter({ apiReadOnlyGuard, requireEditAccess, sendUpdateToClients, store }));
@@ -271,7 +286,7 @@ function createApp(options = {}) {
     } catch (_) {}
     const statusCode = error && error.message
       && /无效|不支持|校验|损坏|缺少|不一致/.test(error.message) ? 400 : 500;
-    res.status(statusCode).json({ message: error.message || '服务器错误' });
+    res.status(error.status || statusCode).json({ message: error.message || '服务器错误' });
   });
 
   // Auto-backup: daily at 03:00

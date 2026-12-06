@@ -8,11 +8,20 @@ function buildHeaders(baseHeaders, extraHeaders) {
 export function createApiClient({
     baseUrl = '/api',
     getAdminPassword,
-    getEditPassword
+    getEditPassword,
+    onDataEpochChange = () => {}
 }) {
     let knownSchedules = {};
     let scheduleRevision = 0;
     let readSequence = 0;
+    let dataEpoch = '';
+    let settingsRevision;
+    function rememberDataEpoch(epoch) {
+        if (!epoch || epoch === dataEpoch) return;
+        const previous = dataEpoch;
+        dataEpoch = epoch;
+        if (previous) onDataEpochChange(epoch);
+    }
     const clone = value => JSON.parse(JSON.stringify(value));
     function rememberSchedules(schedules, replace = false) {
         scheduleRevision++;
@@ -25,8 +34,9 @@ export function createApiClient({
     async function readSchedules(query) {
         const revision = scheduleRevision;
         const sequence = ++readSequence;
-        const data = await request(`/schedules${query ? `?${query}` : ''}`);
-        if (revision === scheduleRevision && sequence === readSequence) rememberSchedules(data, !query);
+        let epoch;
+        const data = await request(`/schedules${query ? `?${query}` : ''}`, { onResponseHeaders: headers => { epoch = headers.get('x-data-epoch'); } });
+        if (revision === scheduleRevision && sequence === readSequence) { rememberDataEpoch(epoch); rememberSchedules(data, !query); }
         return data;
     }
     async function saveDate(payload) {
@@ -43,6 +53,7 @@ export function createApiClient({
 
         const isAdminRequest = Boolean(options.admin);
         const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method.toUpperCase());
+        if (isMutation && dataEpoch && !headers['x-data-epoch']) headers['x-data-epoch'] = dataEpoch;
 
         if ((isAdminRequest || isMutation) && getAdminPassword && getAdminPassword()) {
             headers['x-admin-password'] = getAdminPassword();
@@ -64,6 +75,11 @@ export function createApiClient({
             });
 
             clearTimeout(timeoutId);
+            options.onResponseHeaders?.(response.headers);
+            const responseEpoch = response.headers.get('x-data-epoch');
+            if (response.ok && isMutation && path.startsWith('/schedules') && responseEpoch && dataEpoch && responseEpoch !== dataEpoch) {
+                throw Object.assign(new Error('数据已恢复，旧请求结果已失效，请重新同步'), { code: 'DATA_RESTORED', status: 409 });
+            }
 
             if (!response.ok) {
                 let errorPayload = {};
@@ -81,6 +97,7 @@ export function createApiClient({
                 apiError.status = response.status;
                 apiError.code = errorPayload.code;
                 apiError.hint = errorPayload.hint;
+                if (errorPayload.code === 'DATA_RESTORED') rememberDataEpoch(response.headers.get('x-data-epoch'));
                 throw apiError;
             }
 
@@ -107,6 +124,10 @@ export function createApiClient({
     }
 
     return {
+        getDataEpoch: () => dataEpoch,
+        rememberDataEpoch(epoch) { readSequence++; scheduleRevision++; knownSchedules = {}; rememberDataEpoch(epoch); },
+        getSettingsRevision: () => settingsRevision,
+        rememberSettingsRevision: value => { settingsRevision = value; },
         health: () => request('/health'),
         version: () => request('/version'),
         getSchedules: (params = {}) => {
@@ -125,14 +146,14 @@ export function createApiClient({
         saveSchedule: saveDate,
         updateScheduleProject: async (id, payload) => {
             const result = await request(`/schedules/projects/${encodeURIComponent(id)}`, {
-                method: 'PATCH', body: JSON.stringify(payload)
+                method: 'PATCH', body: JSON.stringify(payload), headers: payload.expectedEpoch ? { 'x-data-epoch': payload.expectedEpoch } : {}
             });
             rememberSchedules(result.schedules, true);
             return result;
         },
-        saveScheduleDates: async (changes) => {
+        saveScheduleDates: async (changes, expectedEpoch) => {
             const result = await request('/schedules/dates', {
-                method: 'POST', body: JSON.stringify({ changes })
+                method: 'POST', body: JSON.stringify({ changes }), headers: expectedEpoch ? { 'x-data-epoch': expectedEpoch } : {}
             });
             rememberSchedules(result.schedules, true);
             return result;
@@ -162,10 +183,10 @@ export function createApiClient({
             if (result.schedules) rememberSchedules(result.schedules, true);
             return result;
         },
-        getSettings: () => request('/settings'),
+        getSettings: async () => { const data = await request('/settings'); settingsRevision = data.settingsRevision; return data; },
         saveSettings: (payload) => request('/settings', {
             method: 'POST',
-            body: JSON.stringify(payload)
+            body: JSON.stringify({ expectedRevision: settingsRevision, ...payload })
         }),
         getTemplates: () => request('/settings/templates'),
         saveTemplate: (payload) => request('/settings/templates', {

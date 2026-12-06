@@ -15,7 +15,8 @@ async function copyScenario() {
   const context = vm.createContext({ document, console, createUndoManager, createUndoSnapshot, initial, currentMonday: new Date('2026-12-01'),
     getWeekDates: () => [], getWeekNumber: () => 1, formatMonthDay: () => '', createProjectId: () => 'copied',
     updateUndoButton() {}, renderSchedule() {}, showToast() {}, withEditAccess: operation => operation(),
-    apiClient: { async saveScheduleDates(changes) {
+    apiClient: { getDataEpoch: () => 'test-dataset', async saveScheduleDates(changes, epoch) {
+      if (payloads.length) expect(epoch).toBe('test-dataset');
       if (payloads.length === 0) persisted['2026-12-04'] = [{ id: 'colleague', name: '同事并发新增' }];
       payloads.push(clone(changes));
       if (failUndo) {

@@ -209,52 +209,56 @@ function createBackupService(store, options = {}) {
     await store.ensureBootstrapFiles();
     const inspected = inspectBackupDocument(rawBackup);
     const { payload } = inspected;
+    store.beginRestore();
+    try {
 
-    // 先创建恢复前快照
-    await publishSnapshot(store.backupDir, createBackupFolderName('before_restore'),
-      createBackupDocument(store.createSnapshot(), { reason: 'before-restore' }));
+      // 先创建恢复前快照
+      await publishSnapshot(store.backupDir, createBackupFolderName('before_restore'),
+        createBackupDocument(store.createSnapshot(), { reason: 'before-restore' }));
 
-    // 使用事务保证原子性：要么全部成功，要么全部回滚
-    const db = store.db;
-    const restoreTransaction = db.transaction(() => {
-      store.writeSettings(payload.settings);
-      store.writeSchedules(payload.schedules);
-      store.replaceHistory(payload.history);
-      store.writeVersion({
-        version: APP_VERSION,
-        createDate: APP_CREATE_DATE,
-        buildDate: BUILD_DATE
+      // 使用事务保证原子性：要么全部成功，要么全部回滚
+      const db = store.db;
+      const restoreTransaction = db.transaction(() => {
+        store.writeSettings(payload.settings);
+        store.writeSchedules(payload.schedules);
+        store.replaceHistory(payload.history);
+        store.writeVersion({
+          version: APP_VERSION,
+          createDate: APP_CREATE_DATE,
+          buildDate: BUILD_DATE
+        });
+
+        const verified = store.createSnapshot();
+        const actualProjects = verified.schedules.reduce((sum, schedule) => sum + schedule.projects.length, 0);
+        if (verified.schedules.length !== inspected.summary.schedulesCount
+          || actualProjects !== inspected.summary.projectsCount
+          || verified.settings.projectTemplates.length !== inspected.summary.templatesCount
+          || verified.history.length !== inspected.summary.historyCount) {
+          throw new Error('恢复后数据校验失败');
+        }
+        if (!isDeepStrictEqual(verified.settings, payload.settings) || !isDeepStrictEqual(verified.schedules, payload.schedules)) {
+          throw new Error('恢复后的排期或设置内容不一致');
+        }
+        const historySignature = records => records.map(record => JSON.stringify([
+          String(record.ts), String(record.action), record.date || null, record.detail || null,
+          record.before_json || null, record.after_json || null, record.category || 'system', record.ip || null, record.user_agent || null
+        ])).sort();
+        if (!isDeepStrictEqual(historySignature(verified.history), historySignature(payload.history))) throw new Error('恢复后的历史内容不一致');
+        store.rotateDataEpoch();
       });
 
-      const verified = store.createSnapshot();
-      const actualProjects = verified.schedules.reduce((sum, schedule) => sum + schedule.projects.length, 0);
-      if (verified.schedules.length !== inspected.summary.schedulesCount
-        || actualProjects !== inspected.summary.projectsCount
-        || verified.settings.projectTemplates.length !== inspected.summary.templatesCount
-        || verified.history.length !== inspected.summary.historyCount) {
-        throw new Error('恢复后数据校验失败');
+      try {
+        restoreTransaction();
+      } catch (error) {
+        // 事务会自动回滚
+        throw new Error(`恢复备份失败: ${error.message}`);
       }
-      if (!isDeepStrictEqual(verified.settings, payload.settings) || !isDeepStrictEqual(verified.schedules, payload.schedules)) {
-        throw new Error('恢复后的排期或设置内容不一致');
-      }
-      const historySignature = records => records.map(record => JSON.stringify([
-        String(record.ts), String(record.action), record.date || null, record.detail || null,
-        record.before_json || null, record.after_json || null, record.category || 'system', record.ip || null, record.user_agent || null
-      ])).sort();
-      if (!isDeepStrictEqual(historySignature(verified.history), historySignature(payload.history))) throw new Error('恢复后的历史内容不一致');
-    });
 
-    try {
-      restoreTransaction();
-    } catch (error) {
-      // 事务会自动回滚
-      throw new Error(`恢复备份失败: ${error.message}`);
-    }
-
-    return {
-      ...inspected,
-      source: options.source || 'uploaded-backup'
-    };
+      return {
+        ...inspected,
+        source: options.source || 'uploaded-backup'
+      };
+    } finally { store.endRestore(); }
   }
 
   async function deleteBackup(backupPath) {

@@ -16,7 +16,8 @@ const {
   DEFAULT_SETTINGS,
   normalizeScheduleList,
   normalizeSettingsPayload,
-  normalizeVersionData
+  normalizeVersionData,
+  generateId
 } = require('../utils/normalize');
 const { getPendingSqliteMigrations, runSqliteMigrations } = require('./migrator');
 
@@ -28,6 +29,7 @@ function createSqliteStore(options = {}) {
   const historyRetentionDays = Number(options.historyRetentionDays || HISTORY_RETENTION_DAYS);
 
   let db = null;
+  let restoring = false;
 
   function getDb() {
     if (!db) {
@@ -132,6 +134,7 @@ function createSqliteStore(options = {}) {
 
     // One-time migration from JSON flat files if they exist and DB is fresh
     await migrateFromJsonIfNeeded(databaseExisted);
+    getDataEpoch();
   }
 
   async function migrateFromJsonIfNeeded(databaseExisted) {
@@ -212,8 +215,24 @@ function createSqliteStore(options = {}) {
 
   function writeSettings(settings) {
     const normalized = normalizeSettingsPayload(settings);
-    getDb().prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)')
-      .run('main', JSON.stringify(normalized));
+    getDb().transaction(() => {
+      getDb().prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run('main', JSON.stringify(normalized));
+      getDb().prepare('INSERT OR REPLACE INTO version (key, value) VALUES (?, ?)').run('settings_revision', String(getSettingsRevision() + 1));
+    })();
+  }
+
+  function getSettingsRevision() {
+    return Number(getDb().prepare('SELECT value FROM version WHERE key = ?').get('settings_revision')?.value || 0);
+  }
+
+  function getDataEpoch() {
+    let value = getDb().prepare('SELECT value FROM version WHERE key = ?').get('data_epoch')?.value;
+    if (!value) { value = generateId('dataset'); getDb().prepare('INSERT INTO version (key, value) VALUES (?, ?)').run('data_epoch', value); }
+    return value;
+  }
+
+  function rotateDataEpoch() {
+    getDb().prepare('INSERT OR REPLACE INTO version (key, value) VALUES (?, ?)').run('data_epoch', generateId('dataset'));
   }
 
   function readVersion() {
@@ -480,6 +499,12 @@ function createSqliteStore(options = {}) {
     deleteScheduleDate,
     readSettings,
     writeSettings,
+    getSettingsRevision,
+    getDataEpoch,
+    rotateDataEpoch,
+    isRestoring: () => restoring,
+    beginRestore() { if (restoring) throw Object.assign(new Error('恢复正在进行，请稍后重试'), { status: 423 }); restoring = true; },
+    endRestore() { restoring = false; },
     readVersion,
     writeVersion,
     appendHistory,

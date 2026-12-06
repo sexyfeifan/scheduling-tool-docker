@@ -61,3 +61,10 @@ it('starts realtime synchronization after retrying a failed initial load', async
   p.get('refresh-data').handlers.click(); p.pending[0].resolve(payload('恢复后的项目')); await flush();
   expect(p.streams).toHaveLength(1); expect(p.get('stat-projects').textContent).toBe('1');
 });
+
+it('reloads changes missed during a disconnected share stream as soon as it reconnects', async () => {
+  const p = await page(); p.streams[0].onopen();
+  expect(p.pending).toHaveLength(1);
+  p.pending[0].resolve(payload('断线期间新增')); await flush();
+  expect(p.get('view-root').innerHTML).toContain('断线期间新增');
+});

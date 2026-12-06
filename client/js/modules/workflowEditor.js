@@ -3,6 +3,10 @@ import { getProjectWorkflow, normalizeWorkflow, createWorkflowNodeId } from '../
 export function createWorkflowEditor(container) {
     let original = {};
     let opaque = false;
+    let originalEndTime = '';
+    let endTimeDirty = false;
+    const endTimeInput = document.getElementById('project-end-time');
+    endTimeInput.addEventListener('input', () => { endTimeDirty = true; });
     function addNode(node = {}) {
         const row = document.createElement('div'); row.className = 'workflow-node-row'; row.dataset.nodeId = node.id || createWorkflowNodeId();
         const input = (field, type, label) => {
@@ -29,7 +33,9 @@ export function createWorkflowEditor(container) {
                 || (original.nodes && (!Array.isArray(original.nodes) || original.nodes.some(node => !node || typeof node !== 'object' || Array.isArray(node)) || original.nodes.length > 100));
             document.getElementById('project-owner').value = original.owner || '';
             document.getElementById('project-due-date').value = original.dueDate || '';
-            document.getElementById('project-end-time').value = project.endTime || project.legacyFields?.endTime || '';
+            originalEndTime = project.endTime || project.legacyFields?.endTime || '';
+            endTimeDirty = false;
+            endTimeInput.value = typeof originalEndTime === 'string' && /^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(originalEndTime) ? originalEndTime.padStart(5, '0') : '';
             container.replaceChildren();
             document.getElementById('project-owner').disabled = Boolean(opaque);
             document.getElementById('project-due-date').disabled = Boolean(opaque);
@@ -37,6 +43,7 @@ export function createWorkflowEditor(container) {
             if (opaque) { const message = document.createElement('p'); message.textContent = '历史扩展流程格式将原样保留，当前版本不重写该流程。'; container.appendChild(message); }
             else (original.nodes || []).forEach(addNode);
         },
+        readEndTime() { return endTimeDirty ? endTimeInput.value : originalEndTime; },
         read() {
             if (opaque) return original;
             const owner = document.getElementById('project-owner').value.trim(); const dueDate = document.getElementById('project-due-date').value;

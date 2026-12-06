@@ -487,7 +487,7 @@ async function loadData({ silent = false } = {}) {
 function connectEvents() {
     if (eventSource) eventSource.close();
     eventSource = new EventSource(`/api/share/events?${shareQuery()}`);
-    eventSource.onopen = () => setConnection('实时同步', 'online');
+    eventSource.onopen = () => { setConnection('实时同步', 'online'); loadData({ silent: true }); };
     eventSource.onmessage = () => {
         dataLoader.invalidate();
         clearTimeout(refreshTimer);

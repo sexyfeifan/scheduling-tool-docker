@@ -104,6 +104,6 @@ export default [
     }
   },
   {
-    ignores: ['**/node_modules/**', '**/data/**', '**/backups/**', '**/package-lock.json', 'client/js/vendor/**']
+    ignores: ['**/node_modules/**', '**/data/**', '**/backups/**', '**/package-lock.json', 'client/js/vendor/**', 'server/test-results/**', 'server/playwright-report/**']
   }
 ];
