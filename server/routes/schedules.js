@@ -1,7 +1,7 @@
 const express = require('express');
 const { isDeepStrictEqual } = require('node:util');
 
-const { generateId, isValidDateString, normalizeProject, normalizeProjects } = require('../utils/normalize');
+const { generateId, isValidDateString, normalizeProject, normalizeProjects, sanitizeSettingsForClient } = require('../utils/normalize');
 const { addHistoryRecord } = require('../utils/historyHelper');
 const { maintainPersonnel } = require('../services/personnelMaintenance');
 
@@ -26,7 +26,7 @@ function createSchedulesRouter({ store, sendUpdateToClients, requireEditAccess }
     const source = schedules.find(item => item.date === sourceDate);
     const index = source ? source.projects.findIndex(item => item.id === req.params.id) : -1;
     if (index < 0 || !isDeepStrictEqual(source.projects[index], expectedProject)) return conflict(res);
-    const updated = normalizeProject(project, { id: req.params.id });
+    const updated = normalizeProject(project, { id: req.params.id, preserve: true });
     if (!updated.name) return res.status(400).json({ message: '项目名称不能为空' });
     let target = schedules.find(item => item.date === date);
     if (sourceDate !== date && target && target.projects.length >= 500) {
@@ -52,7 +52,7 @@ function createSchedulesRouter({ store, sendUpdateToClients, requireEditAccess }
     const changes = req.body && req.body.changes;
     if (!Array.isArray(changes) || !changes.length || changes.length > 366
       || changes.some(item => !item || !isValidDateString(item.date)
-        || !Array.isArray(item.projects) || item.projects.length > 500 || !Array.isArray(item.expectedProjects))
+        || !Array.isArray(item.projects) || !Array.isArray(item.expectedProjects))
       || new Set(changes.map(item => item.date)).size !== changes.length) {
       return res.status(400).json({ message: '日期变更列表或排期快照无效' });
     }
@@ -66,7 +66,7 @@ function createSchedulesRouter({ store, sendUpdateToClients, requireEditAccess }
     const usedIds = next.flatMap(item => item.projects.map(project => project.id));
     for (const change of changes) {
       const current = all.find(item => item.date === change.date);
-      const projects = normalizeProjects(change.projects, { reservedIds: usedIds });
+      const projects = normalizeProjects(change.projects, { reservedIds: usedIds, preserve: true });
       usedIds.push(...projects.map(project => project.id));
       if (projects.length) next.push({ id: current ? current.id : generateId('schedule'), date: change.date, projects });
     }
@@ -82,7 +82,7 @@ function createSchedulesRouter({ store, sendUpdateToClients, requireEditAccess }
     try {
       const result = maintainPersonnel(store, req.body, req);
       if (result.affectedProjects || result.optionsChanged) sendUpdateToClients({ type: 'batch', action: 'personnel', affected: result.affectedProjects });
-      if (result.optionsChanged) sendUpdateToClients({ type: 'settingsUpdate', settings: store.readSettings() });
+      if (result.optionsChanged) sendUpdateToClients({ type: 'settingsUpdate', settings: sanitizeSettingsForClient(store.readSettings()) });
       res.json(result);
     } catch (error) {
       if (error.status === 400) return res.status(400).json({ message: error.message });
@@ -150,6 +150,9 @@ function createSchedulesRouter({ store, sendUpdateToClients, requireEditAccess }
     }
 
     const existing = store.readScheduleByDate(date);
+    if (Array.isArray(projects) && projects.length > Math.max(500, existing?.projects.length || 0)) {
+      return res.status(409).json({ message: '当天项目数量已达到上限（500），历史超限数据仍完整保留' });
+    }
     if (Object.prototype.hasOwnProperty.call(req.body, 'expectedProjects')) {
       if (!Array.isArray(req.body.expectedProjects)) return res.status(400).json({ message: '排期快照必须为数组' });
       if (!isDeepStrictEqual(existing ? existing.projects : [], req.body.expectedProjects)) return conflict(res);

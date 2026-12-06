@@ -261,18 +261,9 @@ export function createApiClient({
             return { message: '请选择日通告或周通告' };
         },
         fetchBackupPayload: async (backupPath) => {
-            const adminPassword = getAdminPassword ? getAdminPassword() : '';
-            const response = await fetch(backupPath, {
-                headers: adminPassword ? { 'x-admin-password': adminPassword } : {}
-            });
-            if (!response.ok) {
-                throw new Error('读取备份预览失败');
-            }
-            try {
-                return await response.json();
-            } catch (error) {
-                throw new Error('备份文件格式错误：无法解析 JSON');
-            }
+            const path = String(backupPath || '').replace(/^\/api/, '');
+            if (!/^\/backups\/[a-zA-Z0-9._-]+\/backup\.json$/.test(path)) throw new Error('备份路径无效');
+            return request(path, { admin: true });
         },
         getConflicts: (start, end) => request(`/schedules/conflicts?start=${start}&end=${end}`),
         get: (path) => request(path),

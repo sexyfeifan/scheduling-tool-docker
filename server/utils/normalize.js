@@ -96,7 +96,7 @@ function normalizeProject(project, options = {}) {
   const rawStatus = project && project.status;
   const rawStartTime = normalizeText(project && project.startTime, 10);
   const base = {
-    id: normalizeText(options.id || (project && project.id), 80) || generateId('project'),
+    id: normalizeText(options.id || (project && project.id), options.preserve ? Infinity : 80) || generateId('project'),
     name: normalizeText(project && project.name, 120),
     location: normalizeText(project && project.location, 120),
     director: normalizePersonnelValue(project && project.director),
@@ -126,6 +126,14 @@ function normalizeProject(project, options = {}) {
   const workflow = normalizeWorkflow(project?.workflow || project?.legacyFields?.workflow);
   if (workflow) base.workflow = workflow;
   if (typeof project?.endTime === 'string') base.endTime = project.endTime;
+
+  // Storage/restore must not apply new-entry limits to historical values.
+  // Canonical defaults still fill missing fields; existing values remain intact.
+  if (options.preserve && project && typeof project === 'object') {
+    for (const key of Object.keys(base)) {
+      if (key !== 'id' && Object.hasOwn(project, key)) base[key] = JSON.parse(JSON.stringify(project[key]));
+    }
+  }
 
   // 旧版本或扩展版本中的未知字段不能在升级/恢复时静默丢失。
   // 将其收拢到 legacyFields，待后续版本识别后仍可完整还原。
@@ -164,32 +172,35 @@ function normalizeProjects(projects, options = {}) {
   }
 
   const existingProjects = Array.isArray(options.existingProjects) ? options.existingProjects : [];
+  const existingIds = new Set(existingProjects.map(project => project.id));
   const usedIds = new Set(Array.isArray(options.reservedIds) ? options.reservedIds : []);
 
   return projects
     .map((project, index) => {
-      let id = normalizeText(project && project.id, 80);
+      let id = normalizeText(project && project.id, options.preserve || existingIds.has(project?.id) ? Infinity : 80);
       if (!id) id = normalizeText(existingProjects[index] && existingProjects[index].id, 80);
       if (!id || usedIds.has(id)) {
         do { id = generateId('project'); } while (usedIds.has(id));
       }
       usedIds.add(id);
-      return normalizeProject(project, { id });
+      const historical = existingIds.has(id);
+      return normalizeProject(project, { id, preserve: options.preserve || historical });
     })
-    .filter((project) => project.name)
-    .slice(0, 500);
+    .filter((project) => options.preserve || project.name || existingIds.has(project.id))
+    .slice(0, options.preserve ? Infinity : Math.max(500, existingProjects.length));
 }
 
 function generateId(prefix = 'id') {
   return `${prefix}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
 }
 
-function normalizeTemplate(template, index = 0) {
-  const defaults = normalizeProject((template && template.defaults) || {});
+function normalizeTemplate(template, index = 0, options = {}) {
+  const defaults = normalizeProject((template && template.defaults) || {}, options);
   delete defaults.id;
   return {
-    id: normalizeText(template && template.id, 80) || generateId(`tpl${index}`),
-    name: normalizeText(template && template.name, 80),
+    ...(options.preserve ? template : {}),
+    id: normalizeText(template && template.id, options.preserve ? Infinity : 80) || generateId(`tpl${index}`),
+    name: normalizeText(template && template.name, options.preserve ? Infinity : 80),
     defaults
   };
 }
@@ -200,7 +211,7 @@ function normalizeTemplateList(templates) {
   }
 
   return templates
-    .map((template, index) => normalizeTemplate(template, index))
+    .map((template, index) => normalizeTemplate(template, index, { preserve: true }))
     .filter((template) => template.name);
 }
 
@@ -219,16 +230,21 @@ function verifyPassword(candidate, hash) {
   return bcrypt.compareSync(String(candidate), hash);
 }
 
-function normalizeAccessConfig(rawAccess) {
+function normalizeAccessConfig(rawAccess, options = {}) {
   const access = rawAccess || {};
   const shareToken = normalizeText(access.shareToken, 80).replace(/[^a-zA-Z0-9_-]/g, '');
   const sharePath = normalizeText(access.sharePath || 'canbox', 40).replace(/[^a-zA-Z0-9_-]/g, '') || 'canbox';
-  return {
+  const normalized = {
+    ...access,
     editPasswordHash: normalizeText(access.editPasswordHash, 128),
     shareEnabled: Boolean(access.shareEnabled),
     shareToken,
     sharePath
   };
+  if (options.preserve) for (const key of ['editPasswordHash', 'shareToken', 'sharePath']) {
+    if (typeof access[key] === 'string') normalized[key] = access[key];
+  }
+  return normalized;
 }
 
 function normalizeWebhookConfig(rawWebhook) {
@@ -236,11 +252,12 @@ function normalizeWebhookConfig(rawWebhook) {
   const validPlatforms = ['dingtalk', 'feishu', 'wecom', 'custom'];
   const platform = validPlatforms.includes(wh.platform) ? wh.platform : 'custom';
   return {
+    ...wh,
     enabled: Boolean(wh.enabled),
-    url: normalizeText(wh.url, 500),
+    url: normalizeText(wh.url, Infinity),
     platform,
-    dailyTemplate: normalizeText(wh.dailyTemplate, 5000),
-    weeklyTemplate: normalizeText(wh.weeklyTemplate, 5000)
+    dailyTemplate: normalizeText(wh.dailyTemplate, Infinity),
+    weeklyTemplate: normalizeText(wh.weeklyTemplate, Infinity)
   };
 }
 
@@ -253,13 +270,13 @@ function normalizeRoleCategories(rawCategories) {
   const result = [];
   for (const cat of rawCategories) {
     if (!cat || typeof cat !== 'object') continue;
-    const key = normalizeText(cat.key, 40);
+    const key = normalizeText(cat.key, Infinity);
     if (!key || seen.has(key)) continue;
     seen.add(key);
-    const label = normalizeText(cat.label, 40) || key;
+    const label = normalizeText(cat.label, Infinity) || key;
     const type = cat.type === 'radio' ? 'radio' : 'checkbox';
-    const optionsKey = normalizeText(cat.optionsKey, 80) || `commonCustom_${key}`;
-    result.push({ key, label, type, optionsKey });
+    const optionsKey = normalizeText(cat.optionsKey, Infinity) || `commonCustom_${key}`;
+    result.push({ ...cat, key, label, type, optionsKey });
   }
   return result.length > 0 ? result : DEFAULT_ROLE_CATEGORIES;
 }
@@ -274,43 +291,45 @@ function normalizeSettingsPayload(rawSettings) {
   const typeColors = { ...DEFAULT_SETTINGS.typeColors };
   if (base.typeColors && typeof base.typeColors === 'object') {
     for (const [key, value] of Object.entries(base.typeColors)) {
-      const name = normalizeText(key, 40);
+      const name = normalizeText(key, Infinity);
       if (name && !['__proto__', 'constructor', 'prototype'].includes(name)
         && typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value)) typeColors[name] = value;
     }
   }
-  const projectTypes = normalizeTextArray(base.projectTypes, 200, 40);
-  const platforms = normalizeTextArray(base.platforms, 200, 100);
+  const textArray = values => normalizeTextArray(values, Infinity, Infinity);
+  const projectTypes = textArray(base.projectTypes);
+  const platforms = textArray(base.platforms);
 
   const customRoleOptions = {};
   if (base.customRoleOptions && typeof base.customRoleOptions === 'object') {
     for (const [key, values] of Object.entries(base.customRoleOptions)) {
-      customRoleOptions[normalizeText(key, 40)] = normalizeTextArray(values);
+      if (!['__proto__', 'constructor', 'prototype'].includes(key)) customRoleOptions[key] = textArray(values);
     }
   }
 
   return {
+    ...base,
     projectTypes: projectTypes.length ? projectTypes : [...DEFAULT_SETTINGS.projectTypes],
     typeColors,
     platforms: platforms.length ? platforms : [...DEFAULT_SETTINGS.platforms],
     roleCategories,
-    commonLocations: normalizeTextArray(base.commonLocations),
-    commonDirectors: normalizeTextArray(base.commonDirectors),
-    commonPhotographers: normalizeTextArray(base.commonPhotographers),
-    commonProductionFacilities: normalizeTextArray(base.commonProductionFacilities),
-    commonRdFacilities: normalizeTextArray(base.commonRdFacilities),
-    commonOperationalFacilities: normalizeTextArray(base.commonOperationalFacilities),
-    commonAudioFacilities: normalizeTextArray(base.commonAudioFacilities),
-    commonBusinessFacilities: normalizeTextArray(base.commonBusinessFacilities),
+    commonLocations: textArray(base.commonLocations),
+    commonDirectors: textArray(base.commonDirectors),
+    commonPhotographers: textArray(base.commonPhotographers),
+    commonProductionFacilities: textArray(base.commonProductionFacilities),
+    commonRdFacilities: textArray(base.commonRdFacilities),
+    commonOperationalFacilities: textArray(base.commonOperationalFacilities),
+    commonAudioFacilities: textArray(base.commonAudioFacilities),
+    commonBusinessFacilities: textArray(base.commonBusinessFacilities),
     customRoleOptions,
     projectTemplates: normalizeTemplateList(base.projectTemplates),
-    access: normalizeAccessConfig(base.access),
+    access: normalizeAccessConfig(base.access, { preserve: true }),
     webhook: normalizeWebhookConfig(base.webhook),
     apiReadOnly: typeof base.apiReadOnly === 'boolean' ? base.apiReadOnly : false
   };
 }
 
-function normalizeScheduleList(rawSchedules) {
+function normalizeScheduleList(rawSchedules, options = {}) {
   const usedProjectIds = new Set();
   if (Array.isArray(rawSchedules)) {
     return rawSchedules
@@ -319,14 +338,14 @@ function normalizeScheduleList(rawSchedules) {
           return null;
         }
 
-        const projects = normalizeProjects(schedule.projects, { reservedIds: [...usedProjectIds] });
+        const projects = normalizeProjects(schedule.projects, { reservedIds: [...usedProjectIds], ...options });
         if (projects === null) {
           return null;
         }
         projects.forEach((project) => usedProjectIds.add(project.id));
 
         return {
-          id: normalizeText(schedule.id, 80) || `${schedule.date}-${index}`,
+          id: normalizeText(schedule.id, options.preserve ? Infinity : 80) || `${schedule.date}-${index}`,
           date: schedule.date,
           projects
         };
@@ -343,7 +362,7 @@ function normalizeScheduleList(rawSchedules) {
         id: date,
         date,
         projects: (() => {
-          const projects = normalizeProjects(rawSchedules[date], { reservedIds: [...usedProjectIds] }) || [];
+          const projects = normalizeProjects(rawSchedules[date], { reservedIds: [...usedProjectIds], ...options }) || [];
           projects.forEach((project) => usedProjectIds.add(project.id));
           return projects;
         })()
@@ -394,7 +413,7 @@ function sanitizeSettingsForClient(settings) {
 }
 
 function sanitizeAccessForClient(settings, baseUrl = '') {
-  const access = normalizeAccessConfig(settings.access);
+  const access = normalizeAccessConfig(settings.access, { preserve: true });
   return {
     editPasswordEnabled: Boolean(access.editPasswordHash),
     shareEnabled: access.shareEnabled,

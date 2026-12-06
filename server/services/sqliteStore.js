@@ -18,7 +18,7 @@ const {
   normalizeSettingsPayload,
   normalizeVersionData
 } = require('../utils/normalize');
-const { getPendingSqliteMigrations, migrate, needsMigration, runSqliteMigrations } = require('./migrator');
+const { getPendingSqliteMigrations, runSqliteMigrations } = require('./migrator');
 
 function createSqliteStore(options = {}) {
   const dataDir = options.dataDir || DATA_DIR;
@@ -131,54 +131,36 @@ function createSqliteStore(options = {}) {
     }
 
     // One-time migration from JSON flat files if they exist and DB is fresh
-    await migrateFromJsonIfNeeded();
+    await migrateFromJsonIfNeeded(databaseExisted);
   }
 
-  async function migrateFromJsonIfNeeded() {
+  async function migrateFromJsonIfNeeded(databaseExisted) {
     const jsonSchedules = path.join(dataDir, 'schedules.json');
     const jsonSettings = path.join(dataDir, 'settings.json');
 
     const schedulesExist = fsNative.existsSync(jsonSchedules);
     const settingsExist = fsNative.existsSync(jsonSettings);
 
-    if (!schedulesExist && !settingsExist) return;
-
-    const schedulesCount = db.prepare('SELECT COUNT(*) as c FROM schedules').get().c;
-    // Only migrate if DB is empty (first run after upgrading from JSON store)
-    if (schedulesCount > 0) return;
-
-    if (schedulesExist) {
-      try {
-        const raw = JSON.parse(fsNative.readFileSync(jsonSchedules, 'utf8'));
-        // 使用迁移框架升级数据格式
-        const migrated = needsMigration(raw) ? migrate(raw) : raw;
-        const data = migrated && migrated.data !== undefined ? migrated.data : migrated;
-        const schedules = normalizeScheduleList(data || []);
-        const insert = db.prepare('INSERT OR REPLACE INTO schedules (date, id, data) VALUES (?, ?, ?)');
-        const insertMany = db.transaction((rows) => {
-          for (const s of rows) insert.run(s.date, s.id, JSON.stringify(s.projects));
-        });
-        insertMany(schedules);
-        logger.info(`Imported ${schedules.length} schedule(s) from schedules.json`);
-      } catch (err) {
-        logger.warn(err, 'schedules.json 迁移跳过');
-      }
-    }
-
-    if (settingsExist) {
-      try {
-        const raw = JSON.parse(fsNative.readFileSync(jsonSettings, 'utf8'));
-        // 使用迁移框架升级数据格式
-        const migrated = needsMigration(raw) ? migrate(raw) : raw;
-        const data = migrated && migrated.data !== undefined ? migrated.data : migrated;
-        const settings = normalizeSettingsPayload(data || {});
-        db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)')
-          .run('main', JSON.stringify(settings));
-        logger.info('Imported settings from settings.json');
-      } catch (err) {
-        logger.warn(err, 'settings.json 迁移跳过');
-      }
-    }
+    const marker = db.prepare('SELECT value FROM version WHERE key = ?').get('legacy_json_state');
+    if (marker?.value === 'complete') return;
+    const mark = state => db.prepare('INSERT OR REPLACE INTO version (key, value) VALUES (?, ?)').run('legacy_json_state', state);
+    // Existing SQLite data is authoritative, including an intentionally empty DB.
+    if ((databaseExisted && !marker) || (!schedulesExist && !settingsExist)) { mark('complete'); return; }
+    mark('pending');
+    const unwrap = raw => raw && raw.schemaVersion && Object.hasOwn(raw, 'data') ? raw.data : raw;
+    const rawSchedules = schedulesExist ? fsNative.readFileSync(jsonSchedules, 'utf8') : null;
+    const rawSettings = settingsExist ? fsNative.readFileSync(jsonSettings, 'utf8') : null;
+    const source = { schedules: rawSchedules ? unwrap(JSON.parse(rawSchedules)) : [], settings: rawSettings ? unwrap(JSON.parse(rawSettings)) : {} };
+    require('./backupFormat').validateBackupData(source);
+    const snapshotDir = await fs.mkdtemp(path.join(backupDir, 'before_json_import_'));
+    if (rawSchedules !== null) await fs.writeFile(path.join(snapshotDir, 'schedules.json'), rawSchedules, { mode: 0o600 });
+    if (rawSettings !== null) await fs.writeFile(path.join(snapshotDir, 'settings.json'), rawSettings, { mode: 0o600 });
+    db.transaction(() => {
+      writeSchedules(source.schedules);
+      if (settingsExist) writeSettings(source.settings);
+      mark('complete');
+    })();
+    logger.info('旧 JSON 数据已一次性迁移，原文件和迁移前副本保留');
   }
 
   function readSchedules() {
@@ -197,7 +179,7 @@ function createSqliteStore(options = {}) {
   }
 
   function writeSchedules(schedules) {
-    const normalized = normalizeScheduleList(schedules);
+    const normalized = normalizeScheduleList(schedules, { preserve: true });
     const upsert = getDb().prepare('INSERT OR REPLACE INTO schedules (date, id, data) VALUES (?, ?, ?)');
     const del = getDb().prepare('DELETE FROM schedules WHERE date = ?');
     const existingDates = new Set(getDb().prepare('SELECT date FROM schedules').all().map(r => r.date));

@@ -1,0 +1,151 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import request from 'supertest';
+import { afterEach, expect, it } from 'vitest';
+import appModule from '../app.js';
+import format from '../services/backupFormat.js';
+import storeModule from '../services/sqliteStore.js';
+
+const cleanups = [];
+afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
+async function context() {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'scheduling-data-safety-'));
+  const ctx = appModule.createApp({ dataDir: path.join(root, 'data'), backupDir: path.join(root, 'backups'), backupPassword: 'isolated-test-admin' });
+  await ctx.store.ensureBootstrapFiles();
+  const server = http.createServer(ctx.app);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  cleanups.push(async () => { ctx.closeEventStreams(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); ctx.stop(); await fs.rm(root, { recursive: true, force: true }); });
+  return { ...ctx, root, server };
+}
+
+it.each([
+  {}, { unrelated: true }, { schedules: [] }, { settings: {}, schedules: null },
+  { settings: {}, schedules: { invalid: [] } },
+  { settings: {}, schedules: [{ date: '2026-02-30', projects: [] }] },
+  { settings: {}, schedules: [{ date: '2026-12-01', projects: [null] }] },
+  { settings: {}, schedules: [{ date: '2026-12-01', projects: [{ name: '甲' }] }, { date: '2026-12-01', projects: [{ name: '乙' }] }] },
+  { settings: {}, schedules: [], history: [{ action: 'missing timestamp' }] },
+  { format: 'other-tool', settings: {}, schedules: [] },
+  { dataSchemaVersion: 999, settings: {}, schedules: [] }
+])('rejects invalid backup without creating a recovery snapshot or replacing any data: %j', async backup => {
+  const ctx = await context();
+  ctx.store.writeSchedules([{ date: '2026-12-01', projects: [{ id: 'keep', name: '必须保留' }] }]);
+  const before = ctx.store.createSnapshot();
+  await expect(ctx.backupService.restorePayload(backup)).rejects.toThrow();
+  expect(ctx.store.createSnapshot()).toEqual(before);
+  expect(await fs.readdir(ctx.store.backupDir)).toEqual([]);
+});
+
+it('supports an explicitly empty legacy backup and preserves its complete recovery point', async () => {
+  const ctx = await context();
+  ctx.store.writeSchedules([{ date: '2026-12-01', projects: [{ name: '恢复前数据' }] }]);
+  await ctx.backupService.restorePayload({ settings: {}, schedules: [] });
+  expect(ctx.store.readSchedules()).toEqual([]);
+  const folders = await fs.readdir(ctx.store.backupDir);
+  const snapshot = JSON.parse(await fs.readFile(path.join(ctx.store.backupDir, folders[0], 'backup.json'), 'utf8'));
+  expect(snapshot.data.schedules[0].projects[0].name).toBe('恢复前数据');
+});
+
+it('preserves over-limit historical projects, options, long values and extensions through maintenance and re-export', async () => {
+  const ctx = await context();
+  const name = '长名称'.repeat(70);
+  const input = { settings: { commonDirectors: Array.from({ length: 251 }, (_, i) => `人员${i}`),
+    extensionSettings: { retained: ['全部', 1, null] },
+    projectTemplates: [{ id: 't', name: '历史模板', extension: { retain: true }, defaults: { name, platforms: Array.from({ length: 15 }, (_, i) => `平台${i}`) } }] },
+  schedules: [{ date: '2026-12-01', projects: Array.from({ length: 501 }, (_, i) => ({ id: `p${i}`, name: name + i,
+    director: '人员'.repeat(100), customFields: { note: '备注'.repeat(300) }, retiredPlugin: { retain: [i] } })) }] };
+  await ctx.backupService.restorePayload(input);
+  expect(ctx.store.readSettings().commonDirectors).toEqual(input.settings.commonDirectors);
+  expect(ctx.store.readSettings().extensionSettings).toEqual(input.settings.extensionSettings);
+  expect(ctx.store.readSettings().projectTemplates[0]).toMatchObject(input.settings.projectTemplates[0]);
+  const saved = ctx.store.readSchedules()[0].projects;
+  expect(saved).toHaveLength(501); expect(saved[500].name).toBe(name + 500);
+  expect(saved[0].director).toBe(input.schedules[0].projects[0].director);
+  expect(saved[0].customFields.note).toBe(input.schedules[0].projects[0].customFields.note);
+  expect(saved[500].legacyFields.retiredPlugin).toEqual({ retain: [500] });
+  await request(ctx.server).post('/api/schedules').send({ date: '2026-12-01', projects: saved, expectedProjects: saved }).expect(200);
+  await request(ctx.server).post('/api/schedules/batch').send({ action: 'updateStatus', projectIds: ['p0'], params: { status: '已完成' } }).expect(200);
+  expect(ctx.store.readSchedules()[0].projects).toHaveLength(501);
+  expect(ctx.store.readSchedules()[0].projects[500].name).toBe(name + 500);
+  const backup = ctx.backupService.exportBackupDocument();
+  await ctx.backupService.restorePayload(backup);
+  expect(ctx.backupService.exportBackupDocument().data).toEqual(backup.data);
+});
+
+it('keeps new-entry limits explicit rather than returning a silently truncated success', async () => {
+  const ctx = await context();
+  await request(ctx.server).post('/api/schedules').send({ date: '2026-12-01', projects: Array.from({ length: 501 }, (_, i) => ({ name: `新项目${i}` })) }).expect(409);
+  expect(ctx.store.readSchedules()).toEqual([]);
+});
+
+it('rolls back schedules, settings and history together if restoration fails after the first writes', async () => {
+  const ctx = await context();
+  ctx.store.writeSchedules([{ date: '2026-12-01', projects: [{ id: 'original', name: '保留' }] }]);
+  ctx.store.appendHistory({ action: '保留历史' });
+  const before = ctx.store.createSnapshot();
+  ctx.store.db.exec("CREATE TRIGGER fail_restore BEFORE INSERT ON history BEGIN SELECT RAISE(ABORT, 'forced restore failure'); END;");
+  await expect(ctx.backupService.restorePayload({ settings: { commonDirectors: ['不同设置'] }, schedules: [], history: [{ id: 9, ts: '2026-12-01T00:00:00Z', action: '恢复历史' }] })).rejects.toThrow('恢复备份失败');
+  expect(ctx.store.createSnapshot()).toEqual(before);
+  expect((await fs.readdir(ctx.store.backupDir)).filter(name => name.startsWith('before_restore'))).toHaveLength(1);
+});
+
+it('keeps current-format extensions and long access tokens intact through export and restore', async () => {
+  const ctx = await context();
+  const settings = { ...ctx.store.readSettings(), extension: { nested: ['保留'] }, access: { shareEnabled: true, sharePath: 'canbox', shareToken: 'x'.repeat(150), extension: { retained: true } } };
+  const document = format.createBackupDocument({ settings, schedules: [], history: [] });
+  await ctx.backupService.restorePayload(document);
+  expect(ctx.store.readSettings().access).toMatchObject(settings.access);
+  expect(ctx.store.readSettings().extension).toEqual(settings.extension);
+  expect(ctx.backupService.exportBackupDocument().data.settings).toEqual(ctx.store.readSettings());
+});
+
+it('imports JSON exactly once and never resurrects deleted projects or rolls back settings after restart', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'scheduling-json-migration-'));
+  const options = { dataDir: path.join(root, 'data'), backupDir: path.join(root, 'backups') };
+  const stores = [];
+  cleanups.push(async () => { for (const store of stores) if (store.db?.open) store.db.close(); await fs.rm(root, { recursive: true, force: true }); });
+  await fs.mkdir(options.dataDir);
+  const original = JSON.stringify({ '2026-12-01': [{ name: '旧 JSON 项目' }] });
+  await fs.writeFile(path.join(options.dataDir, 'schedules.json'), original);
+  await fs.writeFile(path.join(options.dataDir, 'settings.json'), JSON.stringify({ commonDirectors: ['旧值'], opaque: { keep: true } }));
+  const first = storeModule.createSqliteStore(options); stores.push(first); await first.ensureBootstrapFiles();
+  expect(first.readSchedules()).toHaveLength(1);
+  first.deleteScheduleDate('2026-12-01'); first.writeSettings({ ...first.readSettings(), commonDirectors: ['新值'] }); first.db.close();
+  const second = storeModule.createSqliteStore(options); stores.push(second); await second.ensureBootstrapFiles();
+  expect(second.readSchedules()).toEqual([]); expect(second.readSettings().commonDirectors).toEqual(['新值']);
+  expect(second.readSettings().opaque).toEqual({ keep: true });
+  expect(await fs.readFile(path.join(options.dataDir, 'schedules.json'), 'utf8')).toBe(original);
+});
+
+it('does not import stale JSON into an already existing intentionally empty SQLite database', async () => {
+  const ctx = await context();
+  await fs.writeFile(path.join(ctx.store.dataDir, 'schedules.json'), JSON.stringify({ '2026-12-01': [{ name: '不能复活' }] }));
+  ctx.store.db.prepare("DELETE FROM version WHERE key = 'legacy_json_state'").run();
+  const second = storeModule.createSqliteStore({ dataDir: ctx.store.dataDir, backupDir: ctx.store.backupDir });
+  try { await second.ensureBootstrapFiles(); expect(second.readSchedules()).toEqual([]); } finally { second.db.close(); }
+});
+
+it('serves a complete backup preview through the authenticated API path', async () => {
+  const ctx = await context();
+  const created = await ctx.backupService.createBackup();
+  await request(ctx.server).get('/api' + created.backupPath).expect(401);
+  const preview = await request(ctx.server).get('/api' + created.backupPath).set('x-admin-password', 'isolated-test-admin').expect(200);
+  expect(format.inspectBackupDocument(preview.body).summary.projectsCount).toBe(0);
+});
+
+it('never includes private settings in a personnel-update event delivered to an unauthenticated editor stream', async () => {
+  const ctx = await context();
+  ctx.store.writeSettings({ ...ctx.store.readSettings(), commonDirectors: ['旧名'], access: { shareToken: 'synthetic-share-secret' }, webhook: { url: 'https://example.invalid/synthetic-hook' } });
+  const abort = new globalThis.AbortController();
+  const response = await fetch(`http://127.0.0.1:${ctx.server.address().port}/events`, { signal: abort.signal });
+  const reader = response.body.getReader(); await reader.read();
+  try {
+    await request(ctx.server).post('/api/schedules/personnel').send({ action: 'rename', source: { name: '旧名', roleKey: 'director' }, target: { name: '新名' } }).expect(200);
+    let text = '';
+    while (!text.includes('settingsUpdate')) text += new globalThis.TextDecoder().decode((await reader.read()).value);
+    expect(text).not.toContain('synthetic-share-secret'); expect(text).not.toContain('synthetic-hook'); expect(text).not.toContain('editPasswordHash');
+    expect(text).toContain('新名');
+  } finally { abort.abort(); await reader.cancel().catch(() => {}); }
+});

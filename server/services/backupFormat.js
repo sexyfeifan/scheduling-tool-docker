@@ -2,7 +2,7 @@ const crypto = require('crypto');
 
 const release = require('../../version.json');
 const { APP_VERSION, SCHEMA_VERSION } = require('../config');
-const { normalizeScheduleList, normalizeSettingsPayload } = require('../utils/normalize');
+const { isValidDateString, normalizeScheduleList, normalizeSettingsPayload } = require('../utils/normalize');
 
 const BACKUP_FORMAT = 'scheduling-tool-backup';
 const BACKUP_FORMAT_VERSION = release.backupFormatVersion;
@@ -47,6 +47,8 @@ function inspectBackupDocument(rawBackup) {
   }
 
   const isCurrentFormat = rawBackup.format === BACKUP_FORMAT;
+  if (rawBackup.format && !isCurrentFormat) throw new Error('不支持的备份格式');
+  if (Number(rawBackup.dataSchemaVersion || 0) > SCHEMA_VERSION) throw new Error('不支持的未来数据版本');
   const warnings = [];
   let source;
   let sourceAppVersion;
@@ -74,8 +76,9 @@ function inspectBackupDocument(rawBackup) {
     warnings.push('旧版备份：恢复时将转换为当前数据格式');
   }
 
+  validateBackupData(source);
   const settings = normalizeSettingsPayload(source.settings);
-  const schedules = normalizeScheduleList(source.schedules);
+  const schedules = normalizeScheduleList(source.schedules, { preserve: true });
   const history = Array.isArray(source.history) ? source.history : [];
   const payload = { settings, schedules, history };
   const summary = summarize(payload);
@@ -99,11 +102,32 @@ function inspectBackupDocument(rawBackup) {
   };
 }
 
+// A valid empty backup explicitly contains settings and schedules. Never
+// interpret an unrelated/partially damaged JSON document as a request to clear data.
+function validateBackupData(source) {
+  const record = value => value && typeof value === 'object' && !Array.isArray(value);
+  const settings = Array.isArray(source?.settings) ? source.settings[0] : source?.settings;
+  if (!record(settings) || !Object.hasOwn(source, 'schedules')) throw new Error('备份缺少设置或排期数据区');
+  if (Array.isArray(source.settings) && source.settings.length !== 1) throw new Error('备份设置结构无效');
+  const schedules = source.schedules;
+  if (!Array.isArray(schedules) && !record(schedules)) throw new Error('备份排期结构无效');
+  const rows = Array.isArray(schedules) ? schedules : Object.entries(schedules).map(([date, projects]) => ({ date, projects }));
+  const dates = new Set();
+  for (const row of rows) {
+    if (!record(row) || !isValidDateString(row.date) || dates.has(row.date) || !Array.isArray(row.projects)) throw new Error('备份日期无效、重复或项目列表损坏');
+    dates.add(row.date);
+    if (row.projects.some(project => !record(project) || typeof project.name !== 'string')) throw new Error('备份项目结构无效，不能跳过损坏项目');
+  }
+  if (source.history !== undefined && (!Array.isArray(source.history)
+    || source.history.some(item => !record(item) || !item.ts || !item.action))) throw new Error('备份历史记录损坏');
+}
+
 module.exports = {
   BACKUP_FORMAT,
   BACKUP_FORMAT_VERSION,
   checksum,
   createBackupDocument,
   inspectBackupDocument,
-  summarize
+  summarize,
+  validateBackupData
 };

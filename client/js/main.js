@@ -714,10 +714,10 @@ async function openBackupPreview(backupPath) {
         : '无排期数据';
 
     backupPreviewBody.innerHTML = `
-        <p><strong>备份时间：</strong>${backupPayload.createdAt || backupPayload.backupDate || backupPayload.exportDate || '未知'}</p>
+        <p><strong>备份时间：</strong>${escapeHtml(backupPayload.createdAt || backupPayload.backupDate || backupPayload.exportDate || '未知')}</p>
         <p><strong>排期日期数：</strong>${schedules.length}</p>
         <p><strong>项目总数：</strong>${projectCount}</p>
-        <p><strong>日期范围：</strong>${dateRange}</p>
+        <p><strong>日期范围：</strong>${escapeHtml(dateRange)}</p>
         <p><strong>模板数量：</strong>${(source.settings && source.settings.projectTemplates ? source.settings.projectTemplates.length : 0)}</p>
         <p class="backup-preview-warning">恢复会覆盖当前排期与设置，系统会先自动生成一份恢复前快照。</p>
     `;

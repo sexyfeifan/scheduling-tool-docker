@@ -11,6 +11,16 @@ afterEach(() => {
 });
 
 describe('browser API client', () => {
+  it('previews old backup paths via the authenticated API without forwarding credentials to arbitrary URLs', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ data: { schedules: [] } }), { headers: { 'content-type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const client = createApiClient({ getAdminPassword: () => 'test-admin' });
+    await client.fetchBackupPayload('/backups/backup_test/backup.json');
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/backups/backup_test/backup.json');
+    expect(fetchMock.mock.calls[0][1].headers['x-admin-password']).toBe('test-admin');
+    await expect(client.fetchBackupPayload('https://example.invalid/backup.json')).rejects.toThrow('路径');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
   it('submits personnel maintenance as an intent rather than uploading an entire historical schedule', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ affectedProjects: 400, schedules: { '2026-12-05': [{ id: 'p', director: '乙' }] } }), { headers: { 'content-type': 'application/json' } }));
     vi.stubGlobal('fetch', fetchMock);

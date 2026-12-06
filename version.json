@@ -1,8 +1,8 @@
 {
-  "productVersion": "3.81",
-  "npmVersion": "3.81.0",
+  "productVersion": "3.82",
+  "npmVersion": "3.82.0",
   "dataSchemaVersion": 3,
   "backupFormatVersion": 2,
   "publishedVersion": "3.81",
-  "releaseStatus": "published"
+  "releaseStatus": "development"
 }
