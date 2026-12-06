@@ -40,3 +40,14 @@
 ## 浏览器验证修正
 
 首次 Linux/Chromium 无头回归中，自动化 `dragTo` 在鼠标按下后为整列滚动，取消原生拖动，未发出移动请求。使用相同 Chromium 在 UTC 重现；改用可见坐标上的连续鼠标移动后通过。此修正仅涉及回归测试及验证流程，应用源码、版本标签与实际构建提交保持不变。发布源码检查允许镜像排除的测试/CI 修正，仍拒绝任何标签之后的应用代码变化。
+
+## 发布结果
+
+- 实际构建源码：`v3.85` → `488b32ccbd12de84adb9e585aa8f1ec83a54bace`。
+- Docker Hub `sexyfeifan/scheduling-tool:3.85` 与 `latest` 的多架构摘要：`sha256:8013a16dac5b598c5eb22831149280da601ce2532c6ae2bd03f1a27a3254224c`。
+- AMD64：`sha256:058354a20102533ff54e498856bcacc91958be65fcb99a650a7cc66c0e46d34e`。
+- ARM64：`sha256:04ad2781f2519661e47d789caa97ccf55885ddc0b51cdf71bd4bd8ba0d046723`。
+- 两种架构的本地镜像、远端不可变摘要镜像均验证版本 3.85、源码标签、root 身份和就绪；各跑六份备份恢复/再次导出恢复，共 24 次完整往返通过。发布包含 SBOM 和构建来源证明，通过后才提升 latest。
+- [GitHub CI](https://github.com/sexyfeifan/scheduling-tool-docker/actions/runs/47675652838) 与 [发布验证](https://github.com/sexyfeifan/scheduling-tool-docker/actions/runs/47675668291) 成功；首次自动化手势失败保留原始记录，修正后的完整 Chromium UTC 回归 34 项通过。
+- 本地、[GitHub](https://github.com/sexyfeifan/scheduling-tool-docker)、[Forgejo](https://forgejo.iamfeifan.net:8443/sexyfeifan/scheduling-tool-docker) 同步最终分支、main 和 v3.82–v3.85 阶段标签；默认 Compose 镜像更新为 3.85。
+- 生产部署请保留原有 data/backups 挂载和密码配置，执行 `docker compose pull`、`docker compose up -d` 更新。此轮未重启或覆盖线上服务。
