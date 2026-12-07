@@ -93,6 +93,8 @@ test('preserves every untouched historical value when renaming, then updates the
   await expect(page.locator('#project-role-director .active')).toHaveCount(2);
   await expect(page.locator('#project-status')).toHaveValue('延期');
   await expect(page.locator('#project-orientation-options .active')).toHaveCount(2);
+  expect((await request.post('/api/settings', { data: { commonDirectors: ['历史乙', '历史甲', '现场甲'] } })).ok()).toBe(true);
+  await expect(page.locator('#project-role-director .active')).toHaveText(['历史乙', '历史甲']);
   await page.locator('#project-name').fill('只改名称');
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page.locator('#project-modal')).not.toBeVisible();

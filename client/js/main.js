@@ -2529,7 +2529,7 @@ function readProjectForm() {
             return Array.from(opts.querySelectorAll('.tag-btn.active')).map(b => b.dataset.value);
         })(),
     };
-    return { fields, roles: getProjectRoleValues(), workflowKey: workflowEditor.getDraftKey() };
+    return { fields, roles: readProjectRoleSelections(), workflowKey: workflowEditor.getDraftKey() };
 }
 
 // 保存项目
@@ -2545,8 +2545,11 @@ async function saveProject() {
         if (!editing || JSON.stringify(value) !== JSON.stringify(editing.form.fields[key])
             || (key === 'startTime' && startTimeDirty)) fields[key] = value;
     }
-    for (const [key, value] of Object.entries(draft.roles)) {
-        if (!editing || value !== (editing.form.roles[key] ?? '')) roles[key] = value;
+    for (const [key, selection] of Object.entries(draft.roles)) {
+        const initial = editing?.form.roles[key] || [];
+        if (!editing || selection.length !== initial.length || selection.some(name => !initial.includes(name))) {
+            roles[key] = serializeOptionValues(selection);
+        }
     }
     if (!editing || draft.workflowKey !== editing.form.workflowKey) {
         try { fields.workflow = workflowEditor.read(); } catch (error) { showToast(error.message, 'warning'); return; }
@@ -3894,12 +3897,13 @@ function renderRadioGroup(container, items) {
     }
 }
 
+function getSelectedOptions(container) {
+    return Array.from(container?.querySelectorAll('.tag-btn.active') || [], button => button.dataset.value);
+}
+
 // 获取 tag 按钮组选中值（使用服务端一致的中文顿号分隔）
 function getCheckedValues(container) {
-    if (!container) return '';
-    return serializeOptionValues(
-        Array.from(container.querySelectorAll('.tag-btn.active')).map(btn => btn.dataset.value)
-    );
+    return serializeOptionValues(getSelectedOptions(container));
 }
 
 // 设置 tag 按钮组选中状态
@@ -4159,17 +4163,21 @@ function renderProjectRoleFields(settings, projectData) {
     });
 }
 
-// 获取项目表单中所有动态职能的值
-function getProjectRoleValues() {
+function readProjectRoleSelections() {
     const values = {};
     if (!projectRoleFieldsDiv) return values;
     projectRoleFieldsDiv.querySelectorAll('.checkbox-group').forEach(container => {
         const key = container.dataset.roleKey;
         if (key) {
-            values[key] = getCheckedValues(container);
+            values[key] = getSelectedOptions(container);
         }
     });
     return values;
+}
+
+// 获取项目表单中所有动态职能的值
+function getProjectRoleValues() {
+    return Object.fromEntries(Object.entries(readProjectRoleSelections()).map(([key, selection]) => [key, serializeOptionValues(selection)]));
 }
 
 // 设置项目表单中所有动态职能的值
