@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures.mjs';
 
 test.beforeEach(async ({ request }) => {
   await request.post('/api/settings', { data: { commonDirectors: ['测试甲', '测试乙'] } });
