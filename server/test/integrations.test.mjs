@@ -10,7 +10,7 @@ import webhookModule from '../services/webhookService.js';
 
 const password = 'isolated-integration-test';
 const date = '2026-12-07';
-let root, runtime, receiver;
+let root, runtime, appServer, receiver;
 
 beforeEach(async () => {
   root = await mkdtemp(path.join(os.tmpdir(), 'scheduling-integrations-'));
@@ -19,21 +19,32 @@ beforeEach(async () => {
     backupPassword: password, backupReplicaDir: ''
   });
   await runtime.store.ensureBootstrapFiles();
+  appServer = await listen(runtime.app);
 });
 afterEach(async () => {
-  if (receiver) {
-    receiver.closeAllConnections();
-    await new Promise(resolve => receiver.close(resolve));
-    receiver = undefined;
-  }
+  await Promise.all([appServer, receiver].filter(Boolean).map(server => new Promise(resolve => {
+    server.close(resolve);
+    server.closeAllConnections();
+  })));
+  appServer = undefined;
+  receiver = undefined;
   runtime?.stop();
   await rm(root, { recursive: true, force: true });
 });
 
+async function listen(handler) {
+  const server = createServer(handler);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return server;
+}
+
 async function startReceiver(handler) {
-  receiver = createServer((req, res) => { req.resume(); handler(req, res); });
-  receiver.listen(0, '127.0.0.1');
-  await once(receiver, 'listening');
+  receiver = await listen((req, res) => {
+    req.resume();
+    res.setHeader('Connection', 'close');
+    handler(req, res);
+  });
   return `http://127.0.0.1:${receiver.address().port}/test-credential`;
 }
 
@@ -53,7 +64,7 @@ it.each([
   for (const [endpoint, body] of [
     ['test', {}], ['push/daily', { date }], ['push/weekly', { startDate: date, endDate: date }]
   ]) {
-    const reply = await request(runtime.app).post('/api/webhook/' + endpoint)
+    const reply = await request(appServer).post('/api/webhook/' + endpoint)
       .set('x-admin-password', password).send(body).expect(502);
     expect(reply.body).toMatchObject({ statusCode: 200, providerCode: Object.values(receipt)[0] });
     expect(reply.body.message).toContain('拒绝接收');
@@ -74,14 +85,14 @@ it.each([
     res.end(JSON.stringify(receipt));
   });
   configureWebhook(platform, url);
-  await request(runtime.app).post('/api/webhook/test').set('x-admin-password', password).expect(200);
+  await request(appServer).post('/api/webhook/test').set('x-admin-password', password).expect(200);
 });
 
 it('reports malformed and oversized receipts, HTTP failures, timeouts and invalid dates', async () => {
   let reply = res => res.end('{}');
   const url = await startReceiver((_req, res) => reply(res));
   configureWebhook('wecom', url);
-  const post = () => request(runtime.app).post('/api/webhook/test').set('x-admin-password', password).expect(502);
+  const post = () => request(appServer).post('/api/webhook/test').set('x-admin-password', password).expect(502);
   expect((await post()).body.message).toContain('有效的推送回执');
   reply = res => res.end(JSON.stringify({ errcode: 0, large: 'a'.repeat(70000) }));
   expect((await post()).body.message).toContain('有效的推送回执');
@@ -90,7 +101,7 @@ it('reports malformed and oversized receipts, HTTP failures, timeouts and invali
   reply = res => res.writeHead(200).flushHeaders();
   const timeout = await webhookModule.createWebhookService({ timeoutMs: 50 }).testWebhook(url, 'wecom');
   expect(timeout).toMatchObject({ success: false, message: 'Webhook 等待响应超时' });
-  await request(runtime.app).post('/api/webhook/push/weekly').set('x-admin-password', password)
+  await request(appServer).post('/api/webhook/push/weekly').set('x-admin-password', password)
     .send({ startDate: date, endDate: '2026-12-01' }).expect(400);
 });
 
@@ -105,7 +116,7 @@ it('exports custom roles and folded UTF-8 text with valid calendar escapes and c
     id: 'calendar-demo', name: title, director: '导演甲、导演乙', customFields: { gaffer: '灯光,甲' },
     startTime: '23:15', endTime: '1:30', location: 'A棚;第一层\r\n下一行', status: '已确认'
   }] }]);
-  const res = await request(runtime.app).get('/api/calendar').query({ start: date, end: date }).expect(200);
+  const res = await request(appServer).get('/api/calendar').query({ start: date, end: date }).expect(200);
   const unfolded = res.text.replace(/\r\n[ \t]/g, '');
   const properties = Object.fromEntries(unfolded.split('\r\n').filter(line => line.includes(':'))
     .map(line => [line.slice(0, line.indexOf(':')), line.slice(line.indexOf(':') + 1)]));
