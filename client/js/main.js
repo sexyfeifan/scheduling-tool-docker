@@ -1609,18 +1609,28 @@ function createProjectCard(project, dateStr) {
         
         // 移动端触摸长按拖拽
         let touchTimer = null;
-        let touchMoved = false;
+        let moveSheetOpened = false;
+        const clearTouchTimer = () => clearTimeout(touchTimer);
         card.addEventListener('touchstart', (e) => {
             if (e.target.closest('.card-more')) return;
-            touchMoved = false;
+            clearTouchTimer();
+            moveSheetOpened = false;
             touchTimer = setTimeout(() => {
-                if (!touchMoved) showMobileMoveSheet(dateStr, card);
+                moveSheetOpened = true;
+                showMobileMoveSheet(dateStr, card);
             }, 500);
         }, { passive: true });
-        card.addEventListener('touchmove', () => { touchMoved = true; }, { passive: true });
-        const clearTouchTimer = () => clearTimeout(touchTimer);
-        card.addEventListener('touchend', clearTouchTimer, { passive: true });
-        card.addEventListener('touchcancel', clearTouchTimer, { passive: true });
+        card.addEventListener('touchmove', clearTouchTimer, { passive: true });
+        card.addEventListener('touchend', event => {
+            clearTouchTimer();
+            // 长按松手时取消随后生成的点击，避免误触刚打开的面板遮罩。
+            if (moveSheetOpened && event.cancelable) event.preventDefault();
+            moveSheetOpened = false;
+        }, { passive: false });
+        card.addEventListener('touchcancel', () => {
+            clearTouchTimer();
+            moveSheetOpened = false;
+        }, { passive: true });
     }
     
     // 添加删除按钮事件

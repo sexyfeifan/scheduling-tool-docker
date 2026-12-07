@@ -7,14 +7,16 @@ const root = process.env.SCHEDULING_BROWSER_ROOT ||= fs.mkdtempSync(path.join(os
 const port = process.env.SCHEDULING_BROWSER_PORT || '3197';
 const baseURL = `http://127.0.0.1:${port}`;
 const webkitTests = /mobile-webkit\.spec\.mjs$/;
+const touchTests = /mobile-touch\.spec\.mjs$/;
 const chromiumOptions = process.env.PLAYWRIGHT_CHROME_EXECUTABLE
   ? { executablePath: process.env.PLAYWRIGHT_CHROME_EXECUTABLE } : {};
 const projects = [
-  { name: 'desktop', testIgnore: webkitTests, use: { ...devices['Desktop Chrome'], launchOptions: chromiumOptions } },
-  { name: 'mobile', testIgnore: webkitTests, use: { ...devices['iPhone 13'], defaultBrowserType: 'chromium', launchOptions: chromiumOptions } }
+  { name: 'desktop', testIgnore: [webkitTests, touchTests], use: { ...devices['Desktop Chrome'], launchOptions: chromiumOptions } },
+  { name: 'mobile', testIgnore: [webkitTests, touchTests], use: { ...devices['iPhone 13'], defaultBrowserType: 'chromium', launchOptions: chromiumOptions } },
+  { name: 'mobile-android', testMatch: touchTests, use: { ...devices['Pixel 7'], launchOptions: chromiumOptions } }
 ];
 if (process.env.SCHEDULING_WEBKIT === '1') {
-  projects.push({ name: 'mobile-webkit', testMatch: webkitTests, use: { ...devices['iPhone 13'] } });
+  projects.push({ name: 'mobile-webkit', testMatch: [webkitTests, touchTests], use: { ...devices['iPhone 13'] } });
 }
 
 export default defineConfig({
