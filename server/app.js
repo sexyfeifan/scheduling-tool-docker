@@ -25,6 +25,7 @@ const { createConflictRouter } = require('./routes/conflict');
 const { createStatisticsRouter } = require('./routes/statistics');
 const { createShareRouter, resolveShareAccess } = require('./routes/share');
 const { createBackupService } = require('./services/backupService');
+const { createBackupUploads } = require('./services/backupUploads');
 const { createSqliteStore } = require('./services/sqliteStore');
 const { addHistoryRecord } = require('./utils/historyHelper');
 const { sanitizeSettingsForClient } = require('./utils/normalize');
@@ -34,6 +35,7 @@ function createApp(options = {}) {
   const store = options.store || createSqliteStore(options);
   const backupService = createBackupService(store, { replicaDir: options.backupReplicaDir ?? process.env.BACKUP_REPLICA_DIR ?? '',
     onWarning: message => sendUpdateToClients({ type: 'backupStatus', warning: message }) });
+  const backupUploads = createBackupUploads(store);
   const backupPassword = options.backupPassword || BACKUP_PASSWORD;
   const corsOrigins = options.corsOrigins !== undefined ? options.corsOrigins : CORS_ORIGINS;
   const trustProxy = options.trustProxy !== undefined ? options.trustProxy : TRUST_PROXY;
@@ -239,6 +241,7 @@ function createApp(options = {}) {
   app.use('/api', createBackupRouter({
     backupPassword,
     backupService,
+    backupUploads,
     apiReadOnlyGuard,
     requireAdminPassword,
     requireEditAccess,
@@ -317,6 +320,7 @@ function createApp(options = {}) {
     if (typeof autoCronJob.destroy === 'function') autoCronJob.destroy();
     else autoCronJob.stop();
     closeEventStreams();
+    backupUploads.close();
     if (store.db) {
       try { store.db.pragma('wal_checkpoint(TRUNCATE)'); } catch (_) {}
       try { store.db.close(); } catch (_) {}

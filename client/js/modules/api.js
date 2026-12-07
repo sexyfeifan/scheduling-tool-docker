@@ -221,16 +221,28 @@ export function createApiClient({
             admin: true,
             body: JSON.stringify({ backupPath })
         }),
-        inspectBackup: (backup) => request('/backups/inspect', {
-            method: 'POST',
-            admin: true,
-            body: JSON.stringify({ backup })
-        }),
-        importBackup: (backup) => request('/backups/import', {
-            method: 'POST',
-            admin: true,
-            body: JSON.stringify({ backup })
-        }),
+        async stageBackupFile(file) {
+            const upload = await request('/backups/uploads', {
+                method: 'POST', admin: true, body: JSON.stringify({ size: file.size })
+            });
+            const uploadPath = `/backups/uploads/${upload.uploadId}`;
+            try {
+                for (let offset = 0; offset < file.size; offset += upload.chunkBytes) {
+                    await request(`${uploadPath}?offset=${offset}`, {
+                        method: 'PUT', admin: true,
+                        headers: { 'Content-Type': 'application/octet-stream' },
+                        body: file.slice(offset, offset + upload.chunkBytes)
+                    });
+                }
+                const inspection = await request(`${uploadPath}/inspect`, { method: 'POST', admin: true });
+                return { uploadId: upload.uploadId, inspection };
+            } catch (error) {
+                await request(uploadPath, { method: 'DELETE', admin: true }).catch(() => {});
+                throw error;
+            }
+        },
+        restoreBackupUpload: (uploadId) => request(`/backups/uploads/${uploadId}/restore`, { method: 'POST', admin: true }),
+        cancelBackupUpload: (uploadId) => request(`/backups/uploads/${uploadId}`, { method: 'DELETE', admin: true }),
         exportBackupDocument: () => request('/backups/export', {
             admin: true
         }),

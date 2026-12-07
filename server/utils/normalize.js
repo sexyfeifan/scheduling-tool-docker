@@ -350,6 +350,8 @@ function normalizeScheduleList(rawSchedules, options = {}) {
         projects.forEach((project) => usedProjectIds.add(project.id));
 
         return {
+          ...(options.preserve ? Object.fromEntries(Object.entries(schedule).filter(
+            ([key]) => !['__proto__', 'prototype', 'constructor'].includes(key))) : {}),
           id: normalizeText(schedule.id, options.preserve ? Infinity : 80) || `${schedule.date}-${index}`,
           date: schedule.date,
           projects

@@ -227,7 +227,9 @@ let settingsFormRevision;
 // 拖拽相关变量
 let dragSrcElement = null;
 let projectTemplates = [];
-let pendingRestorePath = '';
+let pendingBackupRestore = null;
+let backupRestoreInFlight = false;
+let backupUploadInFlight = false;
 let adminPassword = '';
 let editPassword = '';
 let apiReadOnly = false;
@@ -737,12 +739,15 @@ function updateFilterState() {
 }
 
 function closeBackupPreviewModal() {
-    pendingRestorePath = '';
+    if (backupRestoreInFlight) return;
+    const uploadId = pendingBackupRestore?.uploadId;
+    pendingBackupRestore = null;
     backupPreviewModal.style.display = 'none';
+    if (uploadId) apiClient.cancelBackupUpload(uploadId).catch(error => console.warn('清理临时备份失败:', error));
 }
 
-async function openBackupPreview(backupPath) {
-    const inspected = await apiClient.inspectBackupPath(backupPath);
+function showBackupPreview(inspected, recovery) {
+    closeBackupPreviewModal();
     const range = inspected.dateRange;
     backupPreviewBody.innerHTML = `
         <p><strong>备份时间：</strong>${escapeHtml(inspected.createdAt || '未知')}</p>
@@ -752,11 +757,18 @@ async function openBackupPreview(backupPath) {
         <p><strong>日期范围：</strong>${range?.start ? `${escapeHtml(range.start)} 至 ${escapeHtml(range.end)}` : '无排期数据'}</p>
         <p><strong>模板数量：</strong>${inspected.summary.templatesCount}</p>
         <p><strong>历史记录：</strong>${inspected.summary.historyCount}</p>
+        <p><strong>文件校验：</strong>${inspected.checksumVerified ? '校验和匹配' : '结构已校验，旧格式无校验和'}</p>
         ${(inspected.warnings || []).map(warning => `<p class="backup-preview-warning">${escapeHtml(warning)}</p>`).join('')}
         <p class="backup-preview-warning">恢复会覆盖当前排期与设置，系统会先自动生成完整恢复前快照。导入的历史记录不自动清理。</p>
     `;
-    pendingRestorePath = backupPath;
+    pendingBackupRestore = recovery;
     backupPreviewModal.style.display = 'block';
+}
+
+async function openBackupPreview(backupPath) {
+    if (backupRestoreInFlight || backupUploadInFlight) return;
+    const inspected = await apiClient.inspectBackupPath(backupPath);
+    if (!backupRestoreInFlight && !backupUploadInFlight) showBackupPreview(inspected, { backupPath });
 }
 
 // 初始化应用
@@ -2111,22 +2123,29 @@ function setupEventListeners() {
     if (closeBackupPreviewBtn) closeBackupPreviewBtn.addEventListener('click', closeBackupPreviewModal);
     if (cancelBackupRestoreBtn) cancelBackupRestoreBtn.addEventListener('click', closeBackupPreviewModal);
     if (confirmBackupRestoreBtn) confirmBackupRestoreBtn.addEventListener('click', async () => {
-        if (!pendingRestorePath) {
-            return;
-        }
+        if (!pendingBackupRestore || backupRestoreInFlight) return;
+        const { uploadId, backupPath } = pendingBackupRestore;
+        backupRestoreInFlight = true;
+        confirmBackupRestoreBtn.disabled = true;
 
         try {
             showLoading('正在恢复...');
-            await backupAPI.restoreBackup(pendingRestorePath);
+            if (uploadId) await apiClient.restoreBackupUpload(uploadId);
+            else await backupAPI.restoreBackup(backupPath);
+
+            pendingBackupRestore = null;
+            backupPreviewModal.style.display = 'none';
+            handleDataRestored();
             await loadScheduleData();
-            await loadSettings();
+            await loadSettings({ preserveDraft: true });
             await loadTemplateData();
-            closeBackupPreviewModal();
             showToast('恢复成功', 'success');
         } catch (error) {
             console.error('恢复失败:', error);
             showToast(`恢复失败: ${error.message}`, 'error');
         } finally {
+            backupRestoreInFlight = false;
+            confirmBackupRestoreBtn.disabled = false;
             hideLoading();
         }
     });
@@ -5095,91 +5114,27 @@ async function exportAllData() {
     }
 }
 
-function normalizeImportedSchedules(rawSchedules) {
-    if (Array.isArray(rawSchedules)) {
-        return rawSchedules.reduce((result, schedule) => {
-            if (
-                schedule &&
-                typeof schedule.date === 'string' &&
-                /^\d{4}-\d{2}-\d{2}$/.test(schedule.date) &&
-                Array.isArray(schedule.projects)
-            ) {
-                result[schedule.date] = schedule.projects;
-            }
-            return result;
-        }, {});
-    }
-
-    if (rawSchedules && typeof rawSchedules === 'object') {
-        return Object.entries(rawSchedules).reduce((result, [date, projects]) => {
-            if (/^\d{4}-\d{2}-\d{2}$/.test(date) && Array.isArray(projects)) {
-                result[date] = projects;
-            }
-            return result;
-        }, {});
-    }
-
-    return {};
-}
-
-// 处理导入文件
+// 上传和预检同一个文件，管理员确认前不会写入业务数据库。
 async function handleImportFile(event) {
     const file = event.target.files[0];
-    if (!file) return;
-    
-    // 检查文件类型
-    if (file.type && file.type !== 'application/json' && !file.name.toLowerCase().endsWith('.json')) {
-        showToast('请选择JSON格式的备份文件', 'warning');
+    event.target.value = '';
+    if (!file || backupRestoreInFlight || backupUploadInFlight) return;
+    if (!file.name.toLowerCase().endsWith('.json') && file.type !== 'application/json') {
+        showToast('请选择 JSON 格式的备份文件', 'warning');
         return;
     }
-    
+
+    backupUploadInFlight = true;
+    closeBackupPreviewModal();
+    showLoading('正在上传并校验备份...');
     try {
-        // 读取文件内容
-        const reader = new FileReader();
-        reader.onload = async function(e) {
-            try {
-                // 解析JSON数据
-                const importData = JSON.parse(e.target.result);
-                
-                const inspection = await apiClient.inspectBackup(importData);
-                const confirmImport = confirm(`确定要恢复以下备份吗？
-
-备份日期: ${inspection.createdAt || '未知'}
-来源版本: ${inspection.sourceAppVersion || '旧版'}
-排期日期: ${inspection.summary.schedulesCount}
-项目数量: ${inspection.summary.projectsCount}
-模板数量: ${inspection.summary.templatesCount}
-
-系统会先自动备份当前数据；恢复失败会自动回滚。`);
-                if (!confirmImport) return;
-
-                await apiClient.importBackup(importData);
-                
-                // 重新加载数据
-                await loadScheduleData();
-                await loadSettings();
-                await loadTemplateData();
-                
-                // 更新项目表单选项
-                updateProjectFormOptions();
-                // A restore affects settings and history too; its complete recovery
-                // point is the automatic before_restore backup, not a schedule-only undo.
-                undoManager.clear();
-                updateUndoButton();
-                
-                showToast('数据导入成功！', 'success');
-                
-                // 清空文件输入
-                importFileInput.value = '';
-            } catch (error) {
-                console.error('解析导入数据时出错:', error);
-                showToast('导入数据失败：' + error.message, 'error');
-            }
-        };
-        reader.readAsText(file);
+        const { uploadId, inspection } = await apiClient.stageBackupFile(file);
+        showBackupPreview(inspection, { uploadId });
     } catch (error) {
-        console.error('读取文件时出错:', error);
-        showToast('读取文件失败：' + error.message, 'error');
+        showToast('导入数据失败：' + error.message, 'error');
+    } finally {
+        backupUploadInFlight = false;
+        hideLoading();
     }
 }
 

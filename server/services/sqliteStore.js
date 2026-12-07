@@ -197,33 +197,34 @@ function createSqliteStore(options = {}) {
     logger.info('旧 JSON 数据已一次性迁移，原文件和迁移前副本保留');
   }
 
+  function decodeSchedule(row) {
+    return { ...JSON.parse(row.extra_json), id: row.id, date: row.date, projects: JSON.parse(row.data) };
+  }
+
   function readSchedules({ startDate, endDate } = {}) {
     const clauses = [], values = [];
     if (startDate) { clauses.push('date >= ?'); values.push(startDate); }
     if (endDate) { clauses.push('date <= ?'); values.push(endDate); }
-    const rows = getDb().prepare(`SELECT id, date, data FROM schedules${clauses.length ? ` WHERE ${clauses.join(' AND ')}` : ''} ORDER BY date ASC`).all(...values);
-    return rows.map((r) => ({
-      id: r.id,
-      date: r.date,
-      projects: JSON.parse(r.data)
-    }));
+    const rows = getDb().prepare(`SELECT id, date, data, extra_json FROM schedules${clauses.length ? ` WHERE ${clauses.join(' AND ')}` : ''} ORDER BY date ASC`).all(...values);
+    return rows.map(decodeSchedule);
   }
 
   function readScheduleByDate(date) {
-    const row = getDb().prepare('SELECT id, date, data FROM schedules WHERE date = ?').get(date);
-    if (!row) return null;
-    return { id: row.id, date: row.date, projects: JSON.parse(row.data) };
+    const row = getDb().prepare('SELECT id, date, data, extra_json FROM schedules WHERE date = ?').get(date);
+    return row ? decodeSchedule(row) : null;
   }
 
   function writeSchedules(schedules) {
     const normalized = normalizeScheduleList(schedules, { preserve: true });
-    const upsert = getDb().prepare('INSERT OR REPLACE INTO schedules (date, id, data) VALUES (?, ?, ?)');
+    const upsert = getDb().prepare('INSERT OR REPLACE INTO schedules (date, id, data, extra_json) VALUES (?, ?, ?, ?)');
     const del = getDb().prepare('DELETE FROM schedules WHERE date = ?');
     const existingDates = new Set(getDb().prepare('SELECT date FROM schedules').all().map(r => r.date));
     const incomingDates = new Set(normalized.map(s => s.date));
 
     const txn = getDb().transaction(() => {
-      for (const s of normalized) upsert.run(s.date, s.id, JSON.stringify(s.projects));
+      for (const { date, id, projects, ...extra } of normalized) {
+        upsert.run(date, id, JSON.stringify(projects), JSON.stringify(extra));
+      }
       for (const date of existingDates) {
         if (!incomingDates.has(date)) del.run(date);
       }
@@ -234,7 +235,10 @@ function createSqliteStore(options = {}) {
 
   function writeScheduleDate(date, id, projects) {
     getDb().transaction(() => {
-      getDb().prepare('INSERT OR REPLACE INTO schedules (date, id, data) VALUES (?, ?, ?)').run(date, id, JSON.stringify(projects));
+      getDb().prepare(`
+        INSERT INTO schedules (date, id, data) VALUES (?, ?, ?)
+        ON CONFLICT(date) DO UPDATE SET id = excluded.id, data = excluded.data
+      `).run(date, id, JSON.stringify(projects));
       incrementContentRevision();
     })();
     // Periodic WAL checkpoint to prevent WAL file from growing unbounded
@@ -393,39 +397,29 @@ function createSqliteStore(options = {}) {
   }
 
   function readHistory({ limit = 100, date, category } = {}) {
-    let rows;
-    if (date && category) {
-      rows = getDb().prepare(
-        'SELECT * FROM history WHERE date = ? AND category = ? ORDER BY ts DESC LIMIT ?'
-      ).all(date, category, limit);
-    } else if (date) {
-      rows = getDb().prepare(
-        'SELECT * FROM history WHERE date = ? ORDER BY ts DESC LIMIT ?'
-      ).all(date, limit);
-    } else if (category) {
-      // 先查有 category 的，再查旧记录用推断过滤
-      rows = getDb().prepare(
-        'SELECT * FROM history ORDER BY ts DESC LIMIT ?'
-      ).all(limit * 3); // 取更多以补偿过滤
-    } else {
-      rows = getDb().prepare(
-        'SELECT * FROM history ORDER BY ts DESC LIMIT ?'
-      ).all(limit);
+    const values = [];
+    const conditions = [];
+    if (date) {
+      conditions.push('date = ?');
+      values.push(date);
     }
-    // 对旧记录自动推断 category
-    rows = rows.map(decodeHistory).map(r => {
-      if (!r.category || r.category === '') {
-        return { ...r, category: inferCategory(r) };
-      }
-      return r;
-    });
-    // 如果有 category 筛选，过滤推断后的结果
     if (category) {
-      rows = rows.filter(r => r.category === category).slice(0, limit);
-    } else {
-      rows = rows.slice(0, limit);
+      conditions.push("(category = ? OR category IS NULL OR category = '')");
+      values.push(category);
     }
-    return rows;
+    const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
+    const sql = `SELECT * FROM history${where} ORDER BY ts DESC, id DESC`;
+    const decode = (row) => ({ ...decodeHistory(row), category: row.category || inferCategory(row) });
+    if (!category) return getDb().prepare(sql + ' LIMIT ?').all(...values, limit).map(decode);
+
+    const matches = [];
+    for (const row of getDb().prepare(sql).iterate(...values)) {
+      const record = decode(row);
+      if (record.category !== category) continue;
+      matches.push(record);
+      if (matches.length === limit) break;
+    }
+    return matches;
   }
 
   function readAllHistory() {

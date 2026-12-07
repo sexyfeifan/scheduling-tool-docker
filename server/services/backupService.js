@@ -219,6 +219,9 @@ function createBackupService(store, options = {}) {
     await store.ensureBootstrapFiles();
     const inspected = inspectBackupDocument(rawBackup);
     const { payload } = inspected;
+    if (options.expectedEpoch && options.expectedEpoch !== store.getDataEpoch()) {
+      throw Object.assign(new Error('预检后数据已恢复，请重新上传备份'), { status: 409 });
+    }
     store.beginRestore();
     try {
       const current = store.createSnapshot();

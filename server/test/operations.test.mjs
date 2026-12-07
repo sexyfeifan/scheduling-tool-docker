@@ -3,8 +3,10 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import request from 'supertest';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import appModule from '../app.js';
 const targets = [];
 afterEach(async () => { for (const cleanup of targets.splice(0).reverse()) await cleanup(); });
@@ -135,4 +137,177 @@ it('counts failed administrator password attempts without locking out repeated s
     expect(response.body.valid).toBe(false);
   }
   await request(ctx.server).post('/api/verify-password').send({ password: 'wrong-password' }).expect(429);
+});
+
+it('roundtrips unknown date fields through a restore and edits without rewriting other dates', async () => {
+  const ctx = await context();
+  const annotation = { owner: '旧项目插件', nested: ['中文', null, { priority: 4 }] };
+  await ctx.backupService.restorePayload({ settings: {}, schedules: [
+    { id: 'custom-date', date: '2026-12-01', projects: [{ id: 'p1', name: '甲' }], dayNote: annotation },
+    { id: 'normal-date', date: '2026-12-02', projects: [{ id: 'p2', name: '乙' }], futureNumber: 0, published: false }
+  ] });
+  const previous = ctx.store.readScheduleByDate('2026-12-02');
+  await request(ctx.server).patch('/api/schedules/projects/p2').send({
+    sourceDate: previous.date, date: previous.date, project: { ...previous.projects[0], name: '新版乙' },
+    expectedProject: previous.projects[0]
+  }).expect(200);
+  await request(ctx.server).post('/api/schedules/projects').send({
+    date: '2026-12-01', project: { name: '追加项目' }
+  }).expect(200);
+  await request(ctx.server).post('/api/schedules/dates').send({ changes: [{
+    date: previous.date,
+    expectedProjects: ctx.store.readScheduleByDate(previous.date).projects,
+    projects: previous.projects
+  }] }).expect(200);
+  const backup = ctx.backupService.exportBackupDocument();
+  expect(backup.data.schedules[0]).toMatchObject({ id: 'custom-date', dayNote: annotation });
+  expect(backup.data.schedules[0].projects).toHaveLength(2);
+  expect(backup.data.schedules[1]).toMatchObject({ id: 'normal-date', futureNumber: 0, published: false, projects: previous.projects });
+  await ctx.backupService.restorePayload(backup);
+  expect(ctx.backupService.exportBackupDocument().data).toEqual(backup.data);
+});
+
+it('finds older category matches before limiting history, including inferred records', async () => {
+  const ctx = await context();
+  ctx.store.replaceHistory([
+    { id: 1, ts: '2026-11-01T00:00:00Z', action: '旧模板操作', date: '2026-11-01' },
+    ...Array.from({ length: 12 }, (_, i) => ({
+      id: 2 + i, ts: `2026-11-${i + 10}T00:00:00Z`, action: '读取', date: '2026-11-01', category: 'system'
+    })),
+    { id: 20, ts: '2026-11-30T00:00:00Z', action: '更新', date: '2026-11-01', category: 'settings' }
+  ]);
+  ctx.store.db.prepare("UPDATE history SET category = '' WHERE id = 1").run();
+  for (const date of [undefined, '2026-11-01']) {
+    const history = await request(ctx.server).get('/api/history').set('x-admin-password', 'isolated-test-admin')
+      .query({ ...(date ? { date } : {}), category: 'settings', limit: 2 }).expect(200);
+    expect(history.body.map(record => record.id)).toEqual([20, 1]);
+  }
+});
+
+const backupUploadBase = '/api/backups/uploads';
+const MiB = 1024 * 1024;
+const admin = { 'x-admin-password': 'isolated-test-admin' };
+const chunkHeaders = { ...admin, 'Content-Type': 'application/octet-stream' };
+
+async function stageFile(api, bytes) {
+  const session = await api.post(backupUploadBase).set(admin).send({ size: bytes.length }).expect(201);
+  const { uploadId, chunkBytes } = session.body;
+  for (let offset = 0; offset < bytes.length; offset += chunkBytes) {
+    const chunk = bytes.subarray(offset, offset + chunkBytes);
+    const response = await api.put(`${backupUploadBase}/${uploadId}?offset=${offset}`).set(chunkHeaders).send(chunk).expect(200);
+    expect(response.body.received).toBe(offset + chunk.length);
+  }
+  return `${backupUploadBase}/${uploadId}`;
+}
+
+it.each([false, true])('uploads and restores its own file with the same preview (over 20 MiB: %s)', async large => {
+  const ctx = await context();
+  const api = request(ctx.server);
+  const original = ctx.store.createSnapshot();
+  const source = await context();
+  source.store.writeSchedules([{ date: '2026-12-01', projects: [{ id: 'large-test', name: '排期' }], custom: { name: '完整' } }]);
+  if (large) {
+    source.store.replaceHistory(Array.from({ length: 11000 }, (_, i) => ({
+      id: i + 1, ts: '2026-12-07T00:00:00Z', action: '操作', detail: 'a'.repeat(1900)
+    })));
+  }
+  const downloaded = await request(source.server).get('/api/backups/export').set(admin).expect(200);
+  const bytes = Buffer.from(downloaded.text);
+  expect(bytes.length > 20 * MiB).toBe(large);
+  const url = await stageFile(api, bytes);
+  await api.post(`${url}/restore`).set(admin).expect(409);
+  const preview = await api.post(`${url}/inspect`).set(admin).expect(200);
+  expect(preview.body).toMatchObject({
+    checksumVerified: true,
+    dateRange: { start: '2026-12-01', end: '2026-12-01' },
+    summary: { schedulesCount: 1, projectsCount: 1, templatesCount: 0, historyCount: large ? 11000 : 0 }
+  });
+  expect(ctx.store.createSnapshot()).toEqual(original);
+  const confirmations = await Promise.all([api.post(`${url}/restore`).set(admin), api.post(`${url}/restore`).set(admin)]);
+  expect(confirmations.map(response => response.status).sort()).toEqual([200, 409]);
+  expect(ctx.backupService.exportBackupDocument().data).toEqual(downloaded.body.data);
+  expect(await fs.readdir(path.join(ctx.store.dataDir, '.tmp'))).toEqual([]);
+}, 15000);
+
+it('bounds, validates, and cancels staged uploads before saving backup data', async () => {
+  const ctx = await context();
+  const api = request(ctx.server);
+  const original = ctx.store.createSnapshot();
+  await api.post(backupUploadBase).send({ size: 1 }).expect(401);
+  await api.post(backupUploadBase).set(admin).send({ size: 65 * MiB }).expect(413);
+  const started = await api.post(backupUploadBase).set(admin).send({ size: 2 * MiB }).expect(201);
+  const url = `${backupUploadBase}/${started.body.uploadId}`;
+  await api.post(`${url}/inspect`).set(admin).expect(409);
+  await api.put(`${url}?offset=0`).set('Content-Type', 'application/octet-stream').send(Buffer.from([0])).expect(401);
+  await api.put(`${url}?offset=0`).set(chunkHeaders).send(Buffer.alloc(MiB + 1)).expect(413);
+  await api.put(`${url}?offset=1`).set(chunkHeaders).send(Buffer.from([0])).expect(409);
+  await api.delete(url).set(admin).expect(204);
+  await api.post(`${url}/inspect`).set(admin).expect(404);
+  const invalid = await stageFile(api, Buffer.from('{'));
+  await api.post(`${invalid}/inspect`).set(admin).expect(400);
+  await api.delete(invalid).set(admin).expect(204);
+  expect(ctx.store.createSnapshot()).toEqual(original);
+  expect(await fs.readdir(path.join(ctx.store.dataDir, '.tmp'))).toEqual([]);
+});
+
+it('discards a failed file upload if temporary space runs out', async () => {
+  const ctx = await context();
+  const api = request(ctx.server);
+  const original = ctx.store.createSnapshot();
+  const started = await api.post(backupUploadBase).set(admin).send({ size: 2 }).expect(201);
+  const url = `${backupUploadBase}/${started.body.uploadId}`;
+  const write = vi.spyOn(fs, 'appendFile').mockRejectedValueOnce(Object.assign(new Error('test disk is full'), { code: 'ENOSPC' }));
+  try {
+    await api.put(`${url}?offset=0`).set(chunkHeaders).send(Buffer.from('{}')).expect(507);
+  } finally {
+    write.mockRestore();
+  }
+  await api.post(`${url}/inspect`).set(admin).expect(404);
+  expect(ctx.store.createSnapshot()).toEqual(original);
+  expect(await fs.readdir(path.join(ctx.store.dataDir, '.tmp'))).toEqual([]);
+});
+
+it('detects temporary file corruption between checking and restoring', async () => {
+  const ctx = await context();
+  const api = request(ctx.server);
+  const original = ctx.store.createSnapshot();
+  const legacy = Buffer.from(JSON.stringify({ appVersion: '2.63', settings: {}, schedules: [] }));
+  const url = await stageFile(api, legacy);
+  await api.post(`${url}/inspect`).set(admin).expect(200);
+  const tempDir = path.join(ctx.store.dataDir, '.tmp');
+  const [upload] = await fs.readdir(tempDir);
+  await fs.writeFile(path.join(tempDir, upload, 'backup.json'), legacy.toString().replace('2.63', '2.64'));
+  await api.post(`${url}/restore`).set(admin).expect(409);
+  expect(ctx.store.createSnapshot()).toEqual(original);
+});
+
+it('does not restore a staged file after another recovery changes the database', async () => {
+  const ctx = await context();
+  const api = request(ctx.server);
+  const legacy = Buffer.from(JSON.stringify({ appVersion: '2.63', settings: {}, schedules: [] }));
+  const url = await stageFile(api, legacy);
+  const checked = await api.post(`${url}/inspect`).set(admin).expect(200);
+  expect(checked.body.checksumVerified).toBe(false);
+  expect(checked.body.warnings.join(' ')).toContain('未包含操作历史');
+  await ctx.backupService.restorePayload({ settings: {}, schedules: [{ date: '2026-12-01', projects: [{ name: '先确认的恢复' }] }] });
+  await api.post(`${url}/restore`).set(admin).expect(409);
+  expect(ctx.store.readSchedules()[0].projects[0].name).toBe('先确认的恢复');
+  await api.delete(url).set(admin).expect(204);
+});
+
+it('verifies named backup files and distinguishes matching-time operations by ID and multiplicity', async () => {
+  const ctx = await context();
+  const file = path.join(ctx.root, '排期备份_2026-12-07.json');
+  const ts = '2026-12-07T00:00:00.000Z';
+  const record = { ts, action: '改期' };
+  await fs.writeFile(file, JSON.stringify({ settings: {}, schedules: [], history: [
+    { ...record, id: 10, detail: '项目甲', extension: { retain: true } },
+    { ...record, id: 11, detail: '项目乙' },
+    { ...record, detail: '无 ID' },
+    { ...record, detail: '无 ID' }
+  ] }));
+  const script = fileURLToPath(new URL('../../scripts/verify-backups.mjs', import.meta.url));
+  const report = spawnSync(process.execPath, [script, file], { encoding: 'utf8' });
+  expect(report.status, report.stderr).toBe(0);
+  expect(report.stdout).toContain('"historyCount":4');
 });

@@ -4,7 +4,8 @@ function createHistoryRouter({ requireAdminPassword, store }) {
   const router = express.Router();
 
   router.get('/', requireAdminPassword, (req, res) => {
-    const limit = Math.min(Number(req.query.limit) || 100, 500);
+    const requested = Number(req.query.limit);
+    const limit = Number.isSafeInteger(requested) && requested > 0 ? Math.min(requested, 500) : 100;
     const { date, category } = req.query;
     const rows = store.readHistory({ limit, date, category });
     res.json(rows);

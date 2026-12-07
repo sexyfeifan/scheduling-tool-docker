@@ -129,6 +129,13 @@ const SQLITE_MIGRATIONS = [
         .run(String(Math.max(newest, previous)));
     }
   },
+  {
+    version: 7,
+    description: '保留日期级扩展字段',
+    up: (db) => {
+      db.exec("ALTER TABLE schedules ADD COLUMN extra_json TEXT NOT NULL DEFAULT '{}'");
+    }
+  },
 ];
 
 /**

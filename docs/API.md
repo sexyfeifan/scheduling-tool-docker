@@ -600,6 +600,20 @@ v3.86 移动请求可在 `params.expectedSourceDate` 提供操作时所在日期
 
 导入并原子恢复上传的当前或旧版备份。需要管理员密码，请求体与检查接口相同。旧版备份字段会规范化，无法识别的项目字段保存在 `legacyFields`。
 
+### 上传本地备份文件
+
+网页按分片上传，临时文件直到确认恢复前独立于业务数据库。每项需要管理员密码。
+
+| 方法 | 路径 | 输入及结果 |
+|---|---|---|
+| POST | `/api/backups/uploads` | 提交 `{ "size": <文件字节数> }`，返回 `uploadId` 和 `chunkBytes`。 |
+| PUT | `/api/backups/uploads/<ID>?offset=<已接收字节数>` | 分片正文使用 `application/octet-stream`。按顺序提交，返回累计 `received`。 |
+| POST | `/api/backups/uploads/<ID>/inspect` | 预检上传完整的文件，返回和普通备份预检一致的摘要。旧格式仅校验结构，带校验和的格式也验证内容。 |
+| POST | `/api/backups/uploads/<ID>/restore` | 重新确认内容与预检一致后恢复并删除临时副本。另一轮恢复若发生在预检前后，当前上传必须重开。 |
+| DELETE | `/api/backups/uploads/<ID>` | 取消并清理临时文件。 |
+
+网页每个文件最多 64 MiB，每片最多 1 MiB，同一实例可保留两次未完成上传。取消、恢复成功或闲置 30 分钟后清理；服务重启导致未确认的上传需要重试。更大的文件可放到服务器归档目录，通过备份中心预检并恢复。已有 `/inspect` 和 `/import` JSON 调用继续使用原有请求大小限制。
+
 ### GET /api/backups/:folder/:file
 
 下载备份文件。需要管理员密码。

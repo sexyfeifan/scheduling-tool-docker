@@ -54,7 +54,8 @@ function createRequireEditAccess(store) {
 
 /**
  * CSRF 防护中间件
- * 有 body 的 POST/PUT/PATCH 请求必须携带 Content-Type: application/json
+ * 有 body 的 POST/PUT/PATCH 请求必须携带 Content-Type: application/json。
+ * 管理员备份上传的分片路由另接收不会出现在普通 HTML 表单中的二进制类型。
  * 无 body 的请求（Content-Length 为 0 或未设置）自动放行
  */
 function csrfProtection(req, res, next) {
@@ -64,7 +65,9 @@ function csrfProtection(req, res, next) {
     const hasBody = contentLength > 0 || req.headers['transfer-encoding'];
     if (hasBody) {
       const contentType = req.headers['content-type'] || '';
-      if (!contentType.includes('application/json')) {
+      const backupChunk = method === 'PUT' && /^\/api\/backups\/uploads\/[a-f0-9-]{36}\/?$/.test(req.path)
+        && contentType === 'application/octet-stream';
+      if (!backupChunk && !contentType.includes('application/json')) {
         return res.status(403).json({ message: '请求缺少必要的安全头' });
       }
     }
