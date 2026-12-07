@@ -58,7 +58,7 @@
 如果版本镜像已经上传、双架构验证或 `latest` 更新中断，保留原版本标签，使用发布输出的镜像索引摘要继续验证。
 
 ```bash
-VERSION=3.89 DOCKERHUB_NAMESPACE=sexyfeifan PUSH_LATEST=0 \
+VERSION=3.90 DOCKERHUB_NAMESPACE=sexyfeifan PUSH_LATEST=0 \
   RESUME_DIGEST='sha256:替换为完整索引摘要' bash scripts/docker-build-push.sh
 ```
 
@@ -72,4 +72,4 @@ SCHEDULING_WEBKIT=1 npm --prefix server run test:browser -- --project=mobile-web
 TZ=Asia/Shanghai node scripts/benchmark-scheduling.mjs
 ```
 
-WebKit 自动化测试覆盖周图保存入口、横屏只读及长按取消。iOS 照片写入权限和真机长按保存需在 iPhone 或 iPad 上单独验收。性能脚本在临时库生成 260 日期、510 项目，输出单卡编辑、跨日移动的请求和响应字节数以及全景导出的耗时、图片数量、PNG 字节和最大画布 RGBA 像素预算。像素预算用于比较输出规模，真实浏览器峰值内存需单独测量。
+WebKit 自动化测试覆盖周图保存与 PNG 像素、横屏只读、长按松手后选日期移动和撤销，以及长按取消。iOS 照片写入权限和保存到照片图库需在 iPhone 或 iPad 上单独验收。性能脚本在临时库生成 260 日期、510 项目，输出单卡编辑、跨日移动的请求和响应字节数以及全景导出的耗时、图片数量、PNG 字节和最大画布 RGBA 像素预算。像素预算用于比较输出规模，真实浏览器峰值内存需单独测量。
