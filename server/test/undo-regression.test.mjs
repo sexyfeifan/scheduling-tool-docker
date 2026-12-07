@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { browserModule, mainFunction, Element } from './helpers/browserModules.mjs';
 
 const { createUndoManager, createUndoSnapshot } = await import(await browserModule(new URL('../../client/js/modules/undo.js', import.meta.url)));
-const functions = (await Promise.all(['cloneScheduleState', 'collectDatesFromStates', 'syncScheduleDates', 'pushUndoSnapshot', 'undoLastChange', 'showCopyModal'].map(mainFunction))).join('\n');
+const functions = (await Promise.all(['cloneScheduleState', 'collectDatesFromStates', 'syncScheduleDates', 'pushUndoSnapshot', 'undoLastChange', 'resolveCardProject', 'requireCurrentDraft', 'showCopyModal'].map(mainFunction))).join('\n');
 const clone = value => JSON.parse(JSON.stringify(value));
 
 async function copyScenario() {
@@ -16,7 +16,7 @@ async function copyScenario() {
     getWeekDates: () => [], getWeekNumber: () => 1, formatMonthDay: () => '', createProjectId: () => 'copied',
     updateUndoButton() {}, renderSchedule() {}, showToast() {}, withEditAccess: operation => operation(),
     apiClient: { getDataEpoch: () => 'test-dataset', async saveScheduleDates(changes, epoch) {
-      if (payloads.length) expect(epoch).toBe('test-dataset');
+      expect(epoch).toBe('test-dataset');
       if (payloads.length === 0) persisted['2026-12-04'] = [{ id: 'colleague', name: '同事并发新增' }];
       payloads.push(clone(changes));
       if (failUndo) {
@@ -29,8 +29,8 @@ async function copyScenario() {
       }
       return { schedules: clone(persisted) };
     } } });
-  vm.runInContext('let scheduleData = initial; let copyProjectData = null; const undoManager = createUndoManager();\n' + functions, context);
-  vm.runInContext("showCopyModal('2026-12-01', 0)", context);
+  vm.runInContext('let scheduleData = initial; const undoManager = createUndoManager();\n' + functions, context);
+  vm.runInContext("showCopyModal('2026-12-01', 'source')", context);
   await document.getElementById('confirm-copy').onclick();
   return { context, payloads, persisted: () => persisted, fail() { failUndo = true; } };
 }

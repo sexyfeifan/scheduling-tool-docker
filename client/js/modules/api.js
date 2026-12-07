@@ -39,9 +39,11 @@ export function createApiClient({
         if (revision === scheduleRevision && sequence === readSequence) { rememberDataEpoch(epoch); rememberSchedules(data, !query); }
         return data;
     }
-    async function saveDate(payload) {
+    async function saveDate(payload, expectedEpoch) {
         const body = { expectedProjects: clone(knownSchedules[payload.date] || []), ...payload };
-        const result = await request('/schedules', { method: 'POST', body: JSON.stringify(body) });
+        const result = await request('/schedules', {
+            method: 'POST', body: JSON.stringify(body), headers: expectedEpoch ? { 'x-data-epoch': expectedEpoch } : {}
+        });
         if (Array.isArray(result.projects)) rememberSchedules({ [payload.date]: result.projects });
         return result;
     }

@@ -43,6 +43,14 @@ export function createWorkflowEditor(container) {
             if (opaque) { const message = document.createElement('p'); message.textContent = '历史扩展流程格式将原样保留，当前版本不重写该流程。'; container.appendChild(message); }
             else (original.nodes || []).forEach(addNode);
         },
+        getDraftKey() {
+            const owner = document.getElementById('project-owner').value;
+            const dueDate = document.getElementById('project-due-date').value;
+            const nodes = [...container.querySelectorAll('.workflow-node-row')].map(row => [
+                row.dataset.nodeId, ...[...row.querySelectorAll('[data-field]')].map(input => input.value)
+            ]);
+            return JSON.stringify([owner, dueDate, nodes]);
+        },
         readEndTime() { return endTimeDirty ? endTimeInput.value : originalEndTime; },
         read() {
             if (opaque) return original;

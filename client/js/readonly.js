@@ -1,4 +1,5 @@
 import { escapeHtml, formatDate, getMonday } from './modules/utils.js';
+import { minutesSinceMidnight } from './modules/date.js';
 import { renderProjectCardIcons, waitForCardIcons } from './modules/cardIcons.js';
 import { getStoredRoleValue } from './modules/formValues.js';
 import { getProjectPeople } from '../../shared/personnel.mjs';
@@ -269,7 +270,7 @@ function renderWeek() {
 function renderDay() {
     const projects = projectsForDate(state.anchorDate)
         .slice()
-        .sort((left, right) => String(left.startTime || '99:99').localeCompare(String(right.startTime || '99:99')));
+        .sort((left, right) => minutesSinceMidnight(left.startTime) - minutesSinceMidnight(right.startTime));
     const dateString = formatDate(state.anchorDate);
     let html = '<div class="ro-day-view">';
     html += `<aside class="ro-day-summary"><span class="ro-big-day">${state.anchorDate.getDate()}</span><div><strong>${WEEKDAYS[state.anchorDate.getDay()]}</strong><p>${monthLabel(state.anchorDate)} · ${projects.length} 个项目</p></div></aside>`;

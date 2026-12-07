@@ -382,6 +382,7 @@
                 <h3 style="margin-bottom:12px;">同步修改到关联日程</h3>
                 <p id="sync-description" style="font-size:13px;color:#794f27;margin-bottom:12px;"></p>
                 <div id="sync-changes" style="background:#f8f6f0;border-radius:10px;padding:10px;margin-bottom:12px;font-size:12px;"></div>
+                <p id="sync-draft-status" role="status"></p>
                 <div id="sync-targets" style="max-height:200px;overflow-y:auto;margin-bottom:16px;"></div>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;">
                     <button type="button" id="sync-all" class="btn primary" style="flex:1;">全部同步</button>
@@ -893,6 +894,8 @@
             <span class="close" id="close-copy-modal">&times;</span>
             <h2>复制项目到其他日期</h2>
             <p style="margin-bottom: 15px; color: #666;">选择目标日期（可多选，支持跨周）：</p>
+            <p id="copy-project-name"></p>
+            <p id="copy-draft-status" role="status"></p>
             <div id="copy-date-options" class="copy-date-options"></div>
             <div class="form-actions">
                 <button id="confirm-copy" class="btn primary">确认复制</button>

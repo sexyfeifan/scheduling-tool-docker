@@ -71,13 +71,15 @@ function switchView(viewName) {
     weekHeaderEl.style.display = viewName === 'week' ? '' : 'none';
   }
 
-  if (renderCallbacks[viewName]) {
-    renderCallbacks[viewName]();
-  }
+  renderCurrentView();
+}
+
+function renderCurrentView() {
+  return renderCallbacks[currentView]?.();
 }
 
 function getCurrentView() {
   return currentView;
 }
 
-export { initViewSwitcher, switchView, getCurrentView };
+export { initViewSwitcher, switchView, getCurrentView, renderCurrentView };

@@ -7,10 +7,10 @@ import { getPersonnelChoices, renderPersonnelChoices } from './modules/personnel
 import { workflowSummary } from '../../shared/workflow.mjs';
 import { getProjectPeople } from '../../shared/personnel.mjs';
 import { captureImagePages, showImagePages } from './modules/exportImage.js';
-import { getMonday, formatDate, formatMonthDay, getWeekDates, getWeekNumber } from './modules/date.js';
+import { getMonday, formatDate, formatMonthDay, getWeekDates, getWeekNumber, minutesSinceMidnight } from './modules/date.js';
 import { createDefaultFilters, matchesProjectFilters } from './modules/filters.js';
 import { createUndoManager, createUndoSnapshot } from './modules/undo.js';
-import { initViewSwitcher, switchView } from './modules/viewSwitcher.js';
+import { initViewSwitcher, switchView, getCurrentView, renderCurrentView } from './modules/viewSwitcher.js';
 import { icons } from './modules/animal-icons.js';
 import { createMonthViewModule } from './modules/monthView.js';
 import { createPersonnelViewModule } from './modules/personnelView.js';
@@ -22,7 +22,7 @@ import {
     parseStoredOptionValues,
     serializeOptionValues
 } from './modules/formValues.js';
-import { renderProjectCardIcons, resolvePlatformIcon, waitForCardIcons } from './modules/cardIcons.js';
+import { renderProjectCardIcons, resolveOrientation, resolvePlatformIcon, waitForCardIcons } from './modules/cardIcons.js';
 
 // XSS 安全：转义 HTML 特殊字符
 function escapeHtml(str) {
@@ -249,12 +249,27 @@ const apiClient = createApiClient({
     onDataEpochChange: handleDataRestored
 });
 
+const staleDraftMessage = '数据已恢复，当前草稿保留；请复制所需内容并重新打开后操作。';
+
+function requireCurrentDraft(epoch) {
+    if (epoch !== apiClient.getDataEpoch()) throw new Error(staleDraftMessage);
+}
+
 function handleDataRestored() {
     undoManager.clear();
     updateUndoButton();
+    document.getElementById('mobile-move-sheet')?.closeMoveSheet?.();
     if (projectModal.style.display === 'block') {
         projectDraftInvalidated = true;
-        document.getElementById('project-save-status').textContent = '数据已恢复，当前草稿保留；请复制所需内容并重新打开项目后保存。';
+        document.getElementById('project-save-status').textContent = staleDraftMessage;
+    }
+    for (const draft of [
+        { modal: 'copy-modal', status: 'copy-draft-status', actions: ['confirm-copy'] },
+        { modal: 'sync-modal', status: 'sync-draft-status', actions: ['sync-all', 'sync-selected'] }
+    ]) {
+        if (document.getElementById(draft.modal).style.display !== 'block') continue;
+        document.getElementById(draft.status).textContent = staleDraftMessage;
+        draft.actions.forEach(id => { document.getElementById(id).disabled = true; });
     }
 }
 
@@ -354,9 +369,9 @@ const scheduleAPI = {
     getSchedules: (params = {}) => apiClient.getSchedules(params),
     createProject: (payload) => apiClient.createScheduleProject(payload),
     updateProject: (id, payload) => withEditAccess(() => apiClient.updateScheduleProject(id, payload)),
-    saveSchedule: (payload) => {
+    saveSchedule: (payload, expectedEpoch) => {
         const guarded = { expectedProjects: apiClient.getScheduleSnapshot(payload.date), ...payload };
-        return withEditAccess(() => apiClient.saveSchedule(guarded));
+        return withEditAccess(() => apiClient.saveSchedule(guarded, expectedEpoch));
     },
     deleteSchedule: (date) => withEditAccess(() => apiClient.deleteSchedule(date)),
     batchSchedules: (payload) => withEditAccess(() => apiClient.batchSchedules(payload)),
@@ -759,30 +774,24 @@ async function initApp() {
     setupEventListeners();
     updateUndoButton();
     
-    // 初始化月视图模块
-    const monthViewModule = createMonthViewModule({
-        api: apiClient,
-        onJumpToWeek: (dateStr) => {
-            const date = new Date(dateStr);
-            currentMonday = getMonday(date);
+    // 各视图共用实时同步后的排期，避免月视图和人员视图读取到不同版本。
+    const calendarOptions = {
+        api: {
+            fetchSchedules: (start, end) => Object.fromEntries(
+                Object.entries(scheduleData).filter(([date]) => date >= start && date <= end)
+            ),
+            getSettings: () => window.__currentSettings
+        },
+        onJumpToWeek: (date) => {
+            currentMonday = getMonday(new Date(date + 'T00:00:00'));
             updateWeekDisplay();
-            renderSchedule();
             switchView('week');
+            renderSchedule();
         }
-    });
+    };
+    const monthViewModule = createMonthViewModule(calendarOptions);
+    const personnelViewModule = createPersonnelViewModule(calendarOptions);
     monthViewModule.init();
-    
-    // 初始化人员视图模块
-    const personnelViewModule = createPersonnelViewModule({
-        api: apiClient,
-        onJumpToWeek: (dateStr) => {
-            const date = new Date(dateStr);
-            currentMonday = getMonday(date);
-            updateWeekDisplay();
-            renderSchedule();
-            switchView('week');
-        }
-    });
     personnelViewModule.init();
     
     // 初始化视图切换器（传入渲染回调）
@@ -814,7 +823,7 @@ async function initApp() {
                 document.body.classList.add('view-day');
                 renderMobileDayPicker();
             }
-            renderDayView(new Date());
+            renderDayView(dayViewDate);
         }
     });
     
@@ -907,8 +916,8 @@ async function initApp() {
                 </div>`;
             touchDetailContent.querySelector('.empty-add-btn')?.addEventListener('click', () => showProjectModal(dateStr));
         } else {
-            projects.forEach((project, index) => {
-                const card = createProjectCard(project, dateStr, index);
+            projects.forEach(project => {
+                const card = createProjectCard(project, dateStr);
                 touchDetailContent.appendChild(card);
             });
         }
@@ -1332,8 +1341,8 @@ function renderDayView(date) {
 
     const wrapper = document.createElement('div');
     wrapper.style.cssText = 'display:flex;flex-direction:column;gap:10px;';
-    dayProjects.forEach((project, index) => {
-        const card = createProjectCard(project, dateStr, index);
+    dayProjects.forEach(project => {
+        const card = createProjectCard(project, dateStr);
         wrapper.appendChild(card);
     });
     contentEl.appendChild(wrapper);
@@ -1414,9 +1423,8 @@ function renderSchedule() {
 
         // 如果有该项目日期的数据，则渲染项目卡片
         if (dayProjects.length > 0) {
-            dayProjects.forEach((project) => {
-                const originalIndex = (scheduleData[dateStr] || []).indexOf(project);
-                const projectCard = createProjectCard(project, dateStr, originalIndex);
+            dayProjects.forEach(project => {
+                const projectCard = createProjectCard(project, dateStr);
                 column.appendChild(projectCard);
             });
         } else {
@@ -1444,10 +1452,11 @@ function renderSchedule() {
     // 触屏设备：更新日期选择器
     if (typeof window.renderMobileDayPicker === 'function') window.renderMobileDayPicker();
     if (typeof window.refreshMobileDayDetail === 'function') window.refreshMobileDayDetail();
+    if (getCurrentView() !== 'week') renderCurrentView();
 }
 
 // 创建项目卡片
-function createProjectCard(project, dateStr, projectIndex) {
+function createProjectCard(project, dateStr) {
     const card = document.createElement('div');
     card.className = `project-card`;
     const writeLocked = isScheduleWriteLocked();
@@ -1455,7 +1464,6 @@ function createProjectCard(project, dateStr, projectIndex) {
     card.classList.toggle('write-locked', writeLocked);
     if (writeLocked) card.title = getScheduleWriteLockMessage();
     card.dataset.date = dateStr;
-    card.dataset.index = projectIndex;
     card.dataset.projectId = project.id;
     card.tabIndex = 0;
     card.setAttribute('role', 'button');
@@ -1546,8 +1554,8 @@ function createProjectCard(project, dateStr, projectIndex) {
             <details class="card-more">
                 <summary aria-label="打开项目操作菜单" title="更多操作">•••</summary>
                 <div class="card-menu">
-                    <button class="copy-btn" data-date="${escapeHtml(dateStr)}" data-index="${projectIndex}">📋 复制</button>
-                    <button class="delete-btn" data-date="${escapeHtml(dateStr)}" data-index="${projectIndex}">删除</button>
+                    <button class="copy-btn">📋 复制</button>
+                    <button class="delete-btn">删除</button>
                 </div>
             </details>
         </div>
@@ -1574,11 +1582,11 @@ function createProjectCard(project, dateStr, projectIndex) {
     if (!writeLocked) {
         card.addEventListener('keydown', event => {
             if (event.target !== card || !['Enter', ' '].includes(event.key)) return;
-            event.preventDefault(); editProject(dateStr, projectIndex);
+            event.preventDefault(); editProject(dateStr, project.id);
         });
         card.addEventListener('click', (e) => {
             if (e.target.closest('.card-more')) return;
-            editProject(dateStr, projectIndex);
+            editProject(dateStr, project.id);
         });
     }
     
@@ -1594,25 +1602,27 @@ function createProjectCard(project, dateStr, projectIndex) {
             if (e.target.closest('.card-more')) return;
             touchMoved = false;
             touchTimer = setTimeout(() => {
-                if (!touchMoved) showMobileMoveSheet(dateStr, projectIndex, card);
+                if (!touchMoved) showMobileMoveSheet(dateStr, card);
             }, 500);
         }, { passive: true });
         card.addEventListener('touchmove', () => { touchMoved = true; }, { passive: true });
-        card.addEventListener('touchend', () => { clearTimeout(touchTimer); }, { passive: true });
+        const clearTouchTimer = () => clearTimeout(touchTimer);
+        card.addEventListener('touchend', clearTouchTimer, { passive: true });
+        card.addEventListener('touchcancel', clearTouchTimer, { passive: true });
     }
     
     // 添加删除按钮事件
     const deleteBtn = card.querySelector('.delete-btn');
     deleteBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        deleteProject(dateStr, projectIndex);
+        deleteProject(dateStr, project.id);
     });
     
     // 添加复制按钮事件 - 调用新的多日期复制模态框
     const copyBtn = card.querySelector('.copy-btn');
     copyBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        showCopyModal(dateStr, projectIndex);
+        showCopyModal(dateStr, project.id);
     });
     
     return card;
@@ -2235,6 +2245,9 @@ function showProjectModal(dayColumn = null) {
     workflowEditor.load();
     currentEditingProject = null;
     currentEditingDay = dayColumn;
+    document.getElementById('project-group-section').style.display = 'none';
+    document.getElementById('project-save-status').textContent = '';
+    document.getElementById('project-conflict-panel').hidden = true;
     
     // 更新选项
     updateProjectFormOptions();
@@ -2243,6 +2256,7 @@ function showProjectModal(dayColumn = null) {
     document.querySelectorAll('#project-modal .tag-btn').forEach(btn => btn.classList.remove('active'));
     projectLaodaoCheckbox.checked = false;
     projectTemplateSelect.value = '';
+    setProjectStatus('已确认');
 
     const platformEnabledCb = document.getElementById('project-platform-enabled');
     const platformOpts = document.getElementById('project-platform-options');
@@ -2373,20 +2387,16 @@ function confirmDateSelection() {
     datePickerModal.style.display = 'none';
 }
 
-// 项目组同步相关变量
-let editProjectCurrentName = '';
-let editProjectCurrentDate = '';
-let editProjectGroupEntries = [];
-
 // 编辑项目
-function editProject(dateStr, projectIndex) {
+function editProject(dateStr, projectId) {
+    const project = resolveCardProject(dateStr, projectId);
+    if (!project) return;
     projectDraftInvalidated = false;
     startTimeDirty = false;
     document.getElementById('project-conflict-panel').hidden = true;
     document.getElementById('project-save-status').textContent = '';
-    const project = scheduleData[dateStr][projectIndex];
     workflowEditor.load(project);
-    currentEditingProject = { date: dateStr, index: projectIndex, id: project.id, original: JSON.parse(JSON.stringify(project)), dataEpoch: apiClient.getDataEpoch() };
+    currentEditingProject = { date: dateStr, id: project.id, original: JSON.parse(JSON.stringify(project)), dataEpoch: apiClient.getDataEpoch() };
     
     // 更新选项
     updateProjectFormOptions(project);
@@ -2437,7 +2447,8 @@ function editProject(dateStr, projectIndex) {
     if (orientationOpts2) {
         orientationOpts2.querySelectorAll('.tag-btn').forEach(btn => btn.classList.remove('active'));
         (project.orientations || []).forEach(o => {
-            const btn = [...orientationOpts2.querySelectorAll('[data-value]')].find(item => item.dataset.value === o);
+            const label = resolveOrientation(o)?.label || o;
+            const btn = [...orientationOpts2.querySelectorAll('[data-value]')].find(item => item.dataset.value === label);
             if (btn) btn.classList.add('active');
         });
     }
@@ -2445,70 +2456,66 @@ function editProject(dateStr, projectIndex) {
     projectTypeSelect.value = project.type || '';
 
     // 设置项目状态
-    const projectStatusSelect = document.getElementById('project-status');
-    if (projectStatusSelect) projectStatusSelect.value = project.status || '已确认';
+    setProjectStatus(project.status || '已确认');
     
     // 项目组检测
-    editProjectCurrentName = project.name || '';
-    editProjectCurrentDate = dateStr;
+    const groupEntries = [];
+    currentEditingProject.groupEntries = groupEntries;
     const groupSection = document.getElementById('project-group-section');
     const groupCount = document.getElementById('project-group-count');
     const groupList = document.getElementById('project-group-list');
     
-    if (editProjectCurrentName && groupSection) {
-        editProjectGroupEntries = [];
-        for (const [d, projects] of Object.entries(scheduleData)) {
-            projects.forEach((p, i) => {
-                if (p.name === editProjectCurrentName && !(d === dateStr && i === projectIndex)) {
-                    editProjectGroupEntries.push({ date: d, index: i, project: JSON.parse(JSON.stringify(p)) });
-                }
-            });
+    if (project.name && groupSection) {
+        for (const [date, projects] of Object.entries(scheduleData)) {
+            for (const item of projects) {
+                if (item.name === project.name && item.id !== project.id) groupEntries.push({ date, project: JSON.parse(JSON.stringify(item)) });
+            }
         }
-        if (editProjectGroupEntries.length > 0) {
+        if (groupEntries.length > 0) {
             groupSection.style.display = 'block';
-            if (groupCount) groupCount.textContent = `发现 ${editProjectGroupEntries.length} 个同名日程`;
+            if (groupCount) groupCount.textContent = `发现 ${groupEntries.length} 个同名日程`;
             if (groupList) {
-                groupList.innerHTML = editProjectGroupEntries.map(e => {
+                groupList.innerHTML = groupEntries.map(e => {
                     const d = new Date(e.date + 'T00:00:00');
                     const wd = ['周日','周一','周二','周三','周四','周五','周六'][d.getDay()];
-                    return `<div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid rgba(0,0,0,0.05);"><span>${d.getMonth()+1}月${d.getDate()}日 ${wd}</span><span style="color:#8B7E6A;">${e.project.status || ''}</span></div>`;
+                    return `<div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid rgba(0,0,0,0.05);"><span>${d.getMonth()+1}月${d.getDate()}日 ${wd}</span><span style="color:#8B7E6A;">${escapeHtml(e.project.status)}</span></div>`;
                 }).join('');
             }
         } else {
             groupSection.style.display = 'none';
-            editProjectGroupEntries = [];
         }
     } else if (groupSection) {
         groupSection.style.display = 'none';
-        editProjectGroupEntries = [];
     }
 
+    currentEditingProject.form = readProjectForm();
     projectModal.style.display = 'block';
     projectNameInput.focus();
 }
 
-// 保存项目
-async function saveProject() {
-    if (projectSaveInFlight) return;
-    if (projectDraftInvalidated) { showToast('数据已恢复，草稿仍保留，请重新打开项目后保存', 'warning'); return; }
-    let workflow;
-    try { workflow = workflowEditor.read(); } catch (error) { showToast(error.message, 'warning'); return; }
-    const beforeState = cloneScheduleState();
-    let undoBefore = beforeState;
-    const originalProject = currentEditingProject && currentEditingProject.original;
-    const roleValues = getProjectRoleValues();
-    const project = {
-        ...mergeProjectRoleValues(originalProject || {}, roleValues),
-        workflow,
+function setProjectStatus(status) {
+    const select = document.getElementById('project-status');
+    select.querySelector('[data-historical-status]')?.remove();
+    if (typeof status === 'string' && !Array.from(select.options).some(option => option.value === status)) {
+        const option = document.createElement('option');
+        option.dataset.historicalStatus = 'true';
+        option.value = status;
+        option.textContent = `历史状态：${status}`;
+        select.appendChild(option);
+    }
+    select.value = status;
+}
+
+function readProjectForm() {
+    const fields = {
         endTime: workflowEditor.readEndTime(),
-        id: (originalProject && originalProject.id) || createProjectId(),
         name: projectNameInput.value,
         location: getCheckedValues(locationOptionsDiv),
         laodao: projectLaodaoCheckbox.checked,
         isAdvertiser: projectAdvertiserCheckbox ? projectAdvertiserCheckbox.checked : false,
         advertiserNo: (projectAdvertiserCheckbox && projectAdvertiserCheckbox.checked && projectAdvertiserNoInput) ? projectAdvertiserNoInput.value.trim() : '',
         type: projectTypeSelect.value,
-        startTime: originalProject && !startTimeDirty ? originalProject.startTime || '' : projectStartTimeSelect.value,
+        startTime: projectStartTimeSelect.value,
         status: (document.getElementById('project-status') || {}).value || '已确认',
         platforms: (() => {
             const cb = document.getElementById('project-platform-enabled');
@@ -2522,7 +2529,36 @@ async function saveProject() {
             return Array.from(opts.querySelectorAll('.tag-btn.active')).map(b => b.dataset.value);
         })(),
     };
-    
+    return { fields, roles: getProjectRoleValues(), workflowKey: workflowEditor.getDraftKey() };
+}
+
+// 保存项目
+async function saveProject() {
+    if (projectSaveInFlight) return;
+    if (projectDraftInvalidated) { showToast(staleDraftMessage, 'warning'); return; }
+    const editing = currentEditingProject;
+    const originalProject = editing?.original;
+    const draft = readProjectForm();
+    const fields = {};
+    const roles = {};
+    for (const [key, value] of Object.entries(draft.fields)) {
+        if (!editing || JSON.stringify(value) !== JSON.stringify(editing.form.fields[key])
+            || (key === 'startTime' && startTimeDirty)) fields[key] = value;
+    }
+    for (const [key, value] of Object.entries(draft.roles)) {
+        if (!editing || value !== (editing.form.roles[key] ?? '')) roles[key] = value;
+    }
+    if (!editing || draft.workflowKey !== editing.form.workflowKey) {
+        try { fields.workflow = workflowEditor.read(); } catch (error) { showToast(error.message, 'warning'); return; }
+    }
+    const project = {
+        ...mergeProjectRoleValues(originalProject || {}, roles),
+        ...fields,
+        id: editing?.id || createProjectId()
+    };
+    const beforeState = cloneScheduleState();
+    let undoBefore = beforeState;
+
     if (!project.name) {
         showToast('请输入项目名称', 'warning');
         return;
@@ -2547,13 +2583,13 @@ async function saveProject() {
     const submitButton = projectForm.querySelector('button[type="submit"]');
     if (submitButton) submitButton.disabled = true;
     try {
-        if (currentEditingProject) {
-            const result = await scheduleAPI.updateProject(currentEditingProject.id, {
-                sourceDate: currentEditingProject.date,
+        if (editing) {
+            const result = await scheduleAPI.updateProject(editing.id, {
+                sourceDate: editing.date,
                 date: projectDate,
                 project,
                 expectedProject: originalProject,
-                expectedEpoch: currentEditingProject.dataEpoch
+                expectedEpoch: editing.dataEpoch
             });
             scheduleData = result.schedules;
             undoBefore = result.beforeSchedules;
@@ -2568,38 +2604,23 @@ async function saveProject() {
         // 关闭模态框并重新渲染
         projectModal.style.display = 'none';
         document.getElementById('project-save-status').textContent = '已保存';
-        pushUndoSnapshot(currentEditingProject ? '编辑项目' : '新增项目', undoBefore, scheduleData,
-            [projectDate, ...(currentEditingProject ? [currentEditingProject.date] : [])]);
+        pushUndoSnapshot(editing ? '编辑项目' : '新增项目', undoBefore, scheduleData,
+            [projectDate, ...(editing ? [editing.date] : [])]);
         renderSchedule();
 
-        // 项目组同步检查
-        if (editProjectGroupEntries.length > 0 && editProjectCurrentName && currentEditingProject) {
-            const origProject = originalProject;
-            if (origProject) {
-                const changes = [];
-                const fields = [...new Set(['name','location','director','photographer','production','rd','operational','audio','business','type','startTime','status','laodao','isAdvertiser','advertiserNo', ...roleCategories.map(cat => cat.key)])];
-                fields.forEach(f => {
-                    const isRole = roleCategories.some(cat => cat.key === f);
-                    const from = isRole ? getStoredRoleValue(origProject, f) : origProject[f];
-                    const to = isRole ? getStoredRoleValue(project, f) : project[f];
-                    if (JSON.stringify(to) !== JSON.stringify(from)) {
-                        changes.push({ field: f, from, to });
-                    }
-                });
-                ['platforms','orientations'].forEach(f => {
-                    if (JSON.stringify(project[f] || []) !== JSON.stringify(origProject[f] || [])) {
-                        changes.push({ field: f, from: origProject[f] || [], to: project[f] || [] });
-                    }
-                });
-
-                if (changes.length > 0) {
-                    showSyncDialog(changes, project, currentEditingProject.date, currentEditingProject.index);
-                    return;
-                }
+        if (editing?.groupEntries.length) {
+            const changes = [
+                ...Object.entries(fields).filter(([key]) => !['workflow', 'endTime'].includes(key))
+                    .map(([field, to]) => ({ field, to, from: originalProject[field] })),
+                ...Object.entries(roles).map(([field, to]) => ({ field, to, from: getStoredRoleValue(originalProject, field), role: true }))
+            ].filter(({ from, to }) => JSON.stringify(from) !== JSON.stringify(to));
+            if (changes.length) {
+                showSyncDialog(changes, editing);
+                return;
             }
         }
 
-        showToast(currentEditingProject ? '项目已更新' : '项目已创建', 'success');
+        showToast(editing ? '项目已更新' : '项目已创建', 'success');
     } catch (error) {
         console.error('保存项目时出错:', error);
         document.getElementById('project-save-status').textContent = `保存失败，表单草稿仍保留：${error.message}`;
@@ -2615,7 +2636,7 @@ async function saveProject() {
 }
 
 // 显示项目组同步对话框
-function showSyncDialog(changes, project, currentDate, currentIndex) {
+function showSyncDialog(changes, { groupEntries, original, dataEpoch }) {
     const modal = document.getElementById('sync-modal');
     if (!modal) return;
     
@@ -2626,22 +2647,22 @@ function showSyncDialog(changes, project, currentDate, currentIndex) {
             const label = fieldLabels[c.field] || c.field;
             const from = Array.isArray(c.from) ? c.from.join(', ') : (c.from || '空');
             const to = Array.isArray(c.to) ? c.to.join(', ') : (c.to || '空');
-            return `<div style="padding:4px 0;border-bottom:1px solid rgba(0,0,0,0.06);"><strong>${label}</strong>: <span style="color:#999;text-decoration:line-through;">${escapeHtml(String(from))}</span> → <span style="color:#19c8b9;font-weight:600;">${escapeHtml(String(to))}</span></div>`;
+            return `<div style="padding:4px 0;border-bottom:1px solid rgba(0,0,0,0.06);"><strong>${escapeHtml(label)}</strong>: <span style="color:#999;text-decoration:line-through;">${escapeHtml(String(from))}</span> → <span style="color:#19c8b9;font-weight:600;">${escapeHtml(String(to))}</span></div>`;
         }).join('');
     }
     
     const targetsDiv = document.getElementById('sync-targets');
     if (targetsDiv) {
         targetsDiv.innerHTML = '<div style="font-size:12px;font-weight:600;margin-bottom:6px;">选择要同步的日程：</div>' + 
-            editProjectGroupEntries.map((e, i) => {
+            groupEntries.map((e, i) => {
                 const d = new Date(e.date + 'T00:00:00');
                 const wd = ['周日','周一','周二','周三','周四','周五','周六'][d.getDay()];
-                return `<label style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(0,0,0,0.04);cursor:pointer;font-size:13px;"><input type="checkbox" class="sync-target-cb" data-idx="${i}" checked style="width:18px;height:18px;"><span>${d.getMonth()+1}月${d.getDate()}日 ${wd} (${e.project.status || ''})</span></label>`;
+                return `<label style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(0,0,0,0.04);cursor:pointer;font-size:13px;"><input type="checkbox" class="sync-target-cb" data-idx="${i}" checked style="width:18px;height:18px;"><span>${d.getMonth()+1}月${d.getDate()}日 ${wd} (${escapeHtml(e.project.status)})</span></label>`;
             }).join('');
     }
     
     const desc = document.getElementById('sync-description');
-    if (desc) desc.textContent = `「${editProjectCurrentName}」有 ${editProjectGroupEntries.length} 个关联日程。选择同步范围：`;
+    if (desc) desc.textContent = `「${original.name}」有 ${groupEntries.length} 个关联日程。选择同步范围：`;
     
     modal.style.display = 'block';
     
@@ -2649,6 +2670,9 @@ function showSyncDialog(changes, project, currentDate, currentIndex) {
     const syncSelected = document.getElementById('sync-selected');
     const syncNone = document.getElementById('sync-none');
     const syncClose = document.getElementById('sync-modal-close');
+    syncAll.disabled = false;
+    syncSelected.disabled = false;
+    document.getElementById('sync-draft-status').textContent = '';
     
     const cleanup = () => {
         modal.style.display = 'none';
@@ -2659,13 +2683,13 @@ function showSyncDialog(changes, project, currentDate, currentIndex) {
     };
     
     syncAll.onclick = () => {
-        applySyncToAll(changes);
+        applySyncToSelected(changes, groupEntries, dataEpoch);
         cleanup();
     };
     
     syncSelected.onclick = () => {
         const selected = Array.from(document.querySelectorAll('.sync-target-cb:checked')).map(cb => parseInt(cb.dataset.idx));
-        applySyncToSelected(changes, selected);
+        applySyncToSelected(changes, selected.map(index => groupEntries[index]).filter(Boolean), dataEpoch);
         cleanup();
     };
     
@@ -2680,31 +2704,26 @@ function showSyncDialog(changes, project, currentDate, currentIndex) {
     };
 }
 
-async function applySyncToAll(changes) {
-    await applySyncToSelected(changes, editProjectGroupEntries.map((_, i) => i));
-}
-
-async function applySyncToSelected(changes, indices) {
+async function applySyncToSelected(changes, entries, dataEpoch) {
     const beforeState = cloneScheduleState();
     const nextState = cloneScheduleState();
     const changedDates = new Set();
-    const entries = indices.map(idx => editProjectGroupEntries[idx]).filter(Boolean);
     try {
+        requireCurrentDraft(dataEpoch);
         for (const entry of entries) {
             const project = (nextState[entry.date] || []).find(item => item.id === entry.project.id);
             if (!project || JSON.stringify(project) !== JSON.stringify(entry.project)) {
                 throw new Error('同名日程已发生变化，请重新打开项目；本次未同步');
             }
             changes.forEach(change => {
-                const role = roleCategories.find(cat => cat.key === change.field);
-                if (role) Object.assign(project, mergeProjectRoleValues(project, { [change.field]: change.to }));
+                if (change.role) Object.assign(project, mergeProjectRoleValues(project, { [change.field]: change.to }));
                 else project[change.field] = change.to;
             });
             changedDates.add(entry.date);
         }
         if (!entries.length) return;
         const payload = [...changedDates].map(date => ({ date, projects: nextState[date], expectedProjects: beforeState[date] }));
-        const result = await withEditAccess(() => apiClient.saveScheduleDates(payload));
+        const result = await withEditAccess(() => apiClient.saveScheduleDates(payload, dataEpoch));
         scheduleData = result.schedules;
         const undoBefore = cloneScheduleState();
         changedDates.forEach(date => { undoBefore[date] = beforeState[date]; });
@@ -3821,6 +3840,7 @@ async function loadSettings({ preserveDraft = false } = {}) {
 
         renderRoleSettings(settings);
         updateProjectFormOptions();
+        renderSchedule();
     } catch (error) {
         console.error('加载设置时出错:', error);
     }
@@ -4202,19 +4222,25 @@ async function loadScheduleData() {
 function showProjectConflict(draft) {
     renderProjectConflict({ draft, schedules: scheduleData, onReload: id => {
         for (const [date, projects] of Object.entries(scheduleData)) {
-            const index = projects.findIndex(project => project.id === id);
-            if (index >= 0) return editProject(date, index);
+            if (projects.some(project => project.id === id)) return editProject(date, id);
         }
         showToast("项目已移除，请保留草稿并重新同步", "warning");
     } });
 }
 
+function resolveCardProject(date, id) {
+    const project = (scheduleData[date] || []).find(item => item.id === id);
+    if (!project) showToast('项目已移动或删除，请选择当前排期中的卡片', 'warning');
+    return project;
+}
+
 // 删除项目（带确认对话框）
-async function deleteProject(dateStr, projectIndex) {
-    const project = scheduleData[dateStr]?.[projectIndex];
+async function deleteProject(dateStr, projectId) {
+    const project = resolveCardProject(dateStr, projectId);
     if (!project) return;
     const expectedProject = JSON.stringify(project);
-    const projectName = project ? project.name : '该项目';
+    const dataEpoch = apiClient.getDataEpoch();
+    const projectName = project.name || '该项目';
     
     // 创建自定义确认对话框
     const modal = document.createElement('div');
@@ -4261,23 +4287,26 @@ async function deleteProject(dateStr, projectIndex) {
         document.body.removeChild(modal);
         const beforeState = cloneScheduleState();
         try {
-            const index = (scheduleData[dateStr] || []).findIndex(item => item.id === project.id);
-            if (index < 0 || JSON.stringify(scheduleData[dateStr][index]) !== expectedProject) {
+            requireCurrentDraft(dataEpoch);
+            const projects = beforeState[dateStr] || [];
+            const target = projects.find(item => item.id === projectId);
+            if (!target || JSON.stringify(target) !== expectedProject) {
                 throw new Error('项目已发生变化，请刷新后重新确认删除');
             }
-            scheduleData[dateStr].splice(index, 1);
-            if (scheduleData[dateStr].length === 0) {
-                delete scheduleData[dateStr];
-            }
-            
-            await persistScheduleDate(dateStr, beforeState[dateStr] || []);
+            const saved = await scheduleAPI.saveSchedule({
+                date: dateStr,
+                projects: projects.filter(item => item.id !== projectId),
+                expectedProjects: projects
+            }, dataEpoch);
+            if (saved.projects.length) scheduleData[dateStr] = saved.projects;
+            else delete scheduleData[dateStr];
             
             pushUndoSnapshot('删除项目', beforeState, scheduleData, [dateStr]);
             renderSchedule();
             showToast('项目已删除', 'success');
         } catch (error) {
             console.error('删除项目时出错:', error);
-            scheduleData = beforeState;
+            await loadScheduleData();
             showToast(error.message || '删除项目时出错，请重试', 'error');
         }
     });
@@ -4606,12 +4635,10 @@ async function handleDrop(e) {
 }
 
 // 移动端长按拖拽 — 底部日期选择面板
-function showMobileMoveSheet(srcDate, _srcIndex, cardEl) {
+function showMobileMoveSheet(srcDate, cardEl) {
+    document.getElementById('mobile-move-sheet')?.closeMoveSheet?.();
     if (navigator.vibrate) navigator.vibrate(50);
     cardEl.classList.add('dragging');
-
-    const existing = document.getElementById('mobile-move-sheet');
-    if (existing) existing.remove();
 
     const weekDates = getWeekDates(currentMonday);
     const expectedEpoch = apiClient.getDataEpoch();
@@ -4652,20 +4679,18 @@ function showMobileMoveSheet(srcDate, _srcIndex, cardEl) {
     const cancelBtn = document.createElement('button');
     cancelBtn.style.cssText = 'width:100%;margin-top:12px;padding:14px;border:none;border-radius:10px;font-size:15px;font-weight:600;background:#f0ebe3;color:#794f27;cursor:pointer;min-height:48px;';
     cancelBtn.textContent = '取消';
-    cancelBtn.addEventListener('click', () => {
-        cardEl.classList.remove('dragging');
-        sheet.remove();
-    });
     sheet.appendChild(cancelBtn);
 
     const overlay = document.createElement('div');
+    overlay.className = 'mobile-move-overlay';
     overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.3);z-index:10000;';
-    overlay.addEventListener('click', () => {
+    sheet.closeMoveSheet = () => {
         cardEl.classList.remove('dragging');
         overlay.remove();
         sheet.remove();
-    });
-    sheet._overlay = overlay;
+    };
+    cancelBtn.addEventListener('click', sheet.closeMoveSheet);
+    overlay.addEventListener('click', sheet.closeMoveSheet);
 
     document.body.appendChild(overlay);
     document.body.appendChild(sheet);
@@ -4695,9 +4720,7 @@ async function moveProjectToDate(srcDate, targetDate, sheetEl, cardEl, expectedE
     if (srcDate === targetDate) return;
     if (isScheduleWriteLocked()) {
         showToast(getScheduleWriteLockMessage(), 'warning');
-        cardEl.classList.remove('dragging');
-        if (sheetEl._overlay) sheetEl._overlay.remove();
-        sheetEl.remove();
+        sheetEl.closeMoveSheet();
         return;
     }
     try {
@@ -4706,9 +4729,7 @@ async function moveProjectToDate(srcDate, targetDate, sheetEl, cardEl, expectedE
         console.error('移动项目时出错:', error);
         showToast(error.message || '移动项目时出错', 'error');
     }
-    cardEl.classList.remove('dragging');
-    if (sheetEl._overlay) sheetEl._overlay.remove();
-    sheetEl.remove();
+    sheetEl.closeMoveSheet();
 }
 
 async function exportViewAsImage(elementId, title) {
@@ -4894,8 +4915,8 @@ async function drawScheduleToCanvas() {
         const projects = scheduleData[dateStr] || [];
 
         if (projects.length > 0) {
-            projects.forEach((project, projectIndex) => {
-                const projectCard = createProjectCard(project, dateStr, projectIndex);
+            projects.forEach(project => {
+                const projectCard = createProjectCard(project, dateStr);
                 const cleanCard = projectCard.cloneNode(true);
 
                 cleanCard.querySelectorAll('.card-more, .card-actions, .delete-btn, .copy-btn').forEach(el => el.remove());
@@ -5155,14 +5176,17 @@ async function handleImportFile(event) {
 }
 
 // 改进的复制项目功能 - 支持跨周选择日期
-let copyProjectData = null; // 存储待复制的项目信息
-
-function showCopyModal(dateStr, projectIndex) {
-    const sourceProject = scheduleData[dateStr]?.[projectIndex];
+function showCopyModal(dateStr, projectId) {
+    const sourceProject = resolveCardProject(dateStr, projectId);
     if (!sourceProject) return;
-    copyProjectData = JSON.parse(JSON.stringify(sourceProject));
+    const project = JSON.parse(JSON.stringify(sourceProject));
+    const dataEpoch = apiClient.getDataEpoch();
     const copyModal = document.getElementById('copy-modal');
     const dateOptionsContainer = document.getElementById('copy-date-options');
+    const confirmButton = document.getElementById('confirm-copy');
+    document.getElementById('copy-project-name').textContent = project.name || '未命名项目';
+    document.getElementById('copy-draft-status').textContent = '';
+    confirmButton.disabled = false;
     
     // 获取前后各2周的日期（共5周可选）
     const allDates = [];
@@ -5222,7 +5246,7 @@ function showCopyModal(dateStr, projectIndex) {
     });
     
     // 绑定确认和取消按钮
-    document.getElementById('confirm-copy').onclick = async () => {
+    confirmButton.onclick = async () => {
         const selectedOptions = document.querySelectorAll('.copy-date-option.selected');
         if (selectedOptions.length === 0) {
             showToast('请至少选择一个目标日期', 'warning');
@@ -5231,10 +5255,9 @@ function showCopyModal(dateStr, projectIndex) {
         
         const beforeState = cloneScheduleState();
         const nextState = JSON.parse(JSON.stringify(beforeState));
-        const confirmButton = document.getElementById('confirm-copy');
         confirmButton.disabled = true;
         try {
-            const project = copyProjectData;
+            requireCurrentDraft(dataEpoch);
             
             for (const option of selectedOptions) {
                 const targetDate = option.dataset.date;
@@ -5257,7 +5280,7 @@ function showCopyModal(dateStr, projectIndex) {
                 projects: nextState[option.dataset.date],
                 expectedProjects: beforeState[option.dataset.date] || []
             }));
-            const result = await withEditAccess(() => apiClient.saveScheduleDates(changes));
+            const result = await withEditAccess(() => apiClient.saveScheduleDates(changes, dataEpoch));
             scheduleData = result.schedules;
             
             pushUndoSnapshot('跨周复制项目', beforeState, scheduleData, changes.map(change => change.date));
@@ -5268,7 +5291,7 @@ function showCopyModal(dateStr, projectIndex) {
             showToast(error.message || '复制项目时出错，请重试', 'error');
             return;
         } finally {
-            confirmButton.disabled = false;
+            confirmButton.disabled = dataEpoch !== apiClient.getDataEpoch();
         }
         
         copyModal.style.display = 'none';
@@ -5409,15 +5432,9 @@ async function sortDayProjects(dateStr) {
     const prevDateStr = formatDate(d);
     const prevNames = new Set((scheduleData[prevDateStr] || []).map(p => p.name));
 
-    const toMinutes = (t) => {
-        if (!t) return Infinity;
-        const m = t.match(/^(\d{1,2}):(\d{2})/);
-        return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : Infinity;
-    };
-
     const sorted = [...projects].sort((a, b) => {
-        const ta = toMinutes(a.startTime);
-        const tb = toMinutes(b.startTime);
+        const ta = minutesSinceMidnight(a.startTime);
+        const tb = minutesSinceMidnight(b.startTime);
         if (ta !== tb) return ta - tb;
         // same time: projects that appeared in previous day come first
         const inPrevA = prevNames.has(a.name) ? 0 : 1;

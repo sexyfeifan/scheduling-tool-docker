@@ -119,9 +119,9 @@ export function createMonthViewModule({ api, onJumpToWeek }) {
           });
           [...personSet.values()].slice(0, 6).forEach(({ name, roleKey: role, roleLabel: label }) => {
             const c = ROLE_COLORS[role] || '#999';
-            html += `<div class="month-gantt-bar" style="background:${c};color:#fff;" title="${escapeAttr(name)} (${label})">`;
+            html += `<div class="month-gantt-bar" style="background:${c};color:#fff;" title="${escapeAttr(name)} (${escapeAttr(label)})">`;
             html += `<span class="gantt-bar-name">${escapeHtml(name)}</span>`;
-            html += `<span style="font-size:9px;opacity:0.8;">${label}</span>`;
+            html += `<span style="font-size:9px;opacity:0.8;">${escapeHtml(label)}</span>`;
             html += `</div>`;
           });
           if (personSet.size > 6) {

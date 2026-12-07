@@ -177,6 +177,21 @@ v3.62 起为兼容旧版本由 root 创建的 `data/` 与 `backups/` 目录，�
 本地不使用 Docker 时，请使用 Node.js 22（与镜像一致），在 `server/` 执行 `npm ci` 后启动。
 切换 Node.js 主版本后需重新安装依赖，避免 SQLite 原生模块版本不匹配。
 
+### 工作区登录和独立备份副本
+
+在项目的 `.env` 中设置 `WORKSPACE_PASSWORD`（至少 12 位）可启用工作区登录。用户名默认 `admin`，可用 `WORKSPACE_USERNAME` 指定。管理员可在访问控制中继续配置独立的只读分享。管理员备份权限仍使用 `BACKUP_PASSWORD`。
+
+设置 `BACKUP_VERIFY_AFTER_CREATE=1` 后，每次备份都在临时 SQLite 库中做恢复演练。若要开启独立备份副本，将 `.env` 的 `BACKUP_REPLICA_DIR` 设为 `/app/backup-replica`，并添加一个挂载文件，例如 `compose.replica.yml`：
+
+```yaml
+services:
+  scheduling-tool:
+    volumes:
+      - /absolute/path/to/independent-backups:/app/backup-replica
+```
+
+将宿主路径换成实际可写目录，优先使用独立存储。运行 `docker compose -f docker-compose.yml -f compose.replica.yml up -d` 应用配置。用于开发 Compose 时，将挂载文件中的服务名换为 `scheduling-tool-dev`。NAS 自建 Compose 可将变量与挂载添加到原服务，沿用现有端口和数据目录。
+
 ### 更新到已发布的 3.86
 
 v3.86 已上传 Docker Hub，`3.86` 与 `latest` 标签指向同一多架构镜像。

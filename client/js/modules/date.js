@@ -1,3 +1,9 @@
+export function minutesSinceMidnight(value) {
+    if (typeof value !== 'string' || !/^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(value)) return Infinity;
+    const [hour, minute] = value.split(':').map(Number);
+    return hour * 60 + minute;
+}
+
 export function getMonday(inputDate) {
     const date = new Date(inputDate);
     const day = date.getDay();
