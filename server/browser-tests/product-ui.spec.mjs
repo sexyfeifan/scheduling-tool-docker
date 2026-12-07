@@ -35,8 +35,8 @@ for (const [background, pixel] of [['rgb(234,217,221)', [234,217,221,255]], ['rg
     document.body.appendChild(surface);
     const original = window.html2canvas;
     let menuRemoved = false, transparent = false;
-    window.html2canvas = (element, options) => original(element, { ...options, onclone(doc) {
-      options.onclone?.(doc);
+    window.html2canvas = (element, options) => original(element, { ...options, onclone(doc, target) {
+      options.onclone?.(doc, target);
       const copy = doc.querySelector('.export-render-root [data-export-review]');
       menuRemoved = !copy.querySelector('.card-more, .card-menu');
       transparent = doc.defaultView.getComputedStyle(copy.querySelector('.transparent-review')).backgroundColor === 'rgba(0, 0, 0, 0)';

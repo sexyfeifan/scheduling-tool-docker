@@ -16,7 +16,7 @@ async function addProject(request, name) {
 test('mobile WebKit opens the weekly PNG with the correct card colors and no white action pill', async ({ page, request }) => {
   const ids = await seedWeeklyExportCards(request, dateKey());
   await page.goto('/');
-  const colors = await observeWeeklyExport(page, ids);
+  const colors = await observeWeeklyExport(page, ids, { reflowDuringCapture: true });
   await page.locator('#toolbar-more summary').click();
   await page.locator('#mobile-export-image').click();
   const button = page.locator('#download-image');

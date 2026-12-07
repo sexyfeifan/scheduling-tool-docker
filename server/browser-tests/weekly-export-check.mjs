@@ -13,7 +13,7 @@ export async function seedWeeklyExportCards(request, date) {
   return ids;
 }
 
-export async function observeWeeklyExport(page, ids) {
+export async function observeWeeklyExport(page, ids, { reflowDuringCapture = false } = {}) {
   const screenColors = [];
   for (const id of ids) {
     const card = page.locator(`.project-card[data-project-id="${id}"]:visible`).first();
@@ -29,15 +29,24 @@ export async function observeWeeklyExport(page, ids) {
 
   // Observe the real renderer's tile geometry after sanitizing the document.
   // The test opens the PNG from the export controls and reads the pixels there.
-  await page.evaluate(ids => {
+  await page.evaluate(({ ids, reflowDuringCapture }) => {
     const render = window.html2canvas;
+    let paddingTop;
     window.html2canvas = (element, options) => {
-      element.dataset.weeklyExportCheck = '';
       return render(element, {
         ...options,
-        onclone(document) {
-          options.onclone?.(document);
-          const target = document.querySelector('[data-weekly-export-check]');
+        onclone(document, target) {
+          if (reflowDuringCapture) {
+            // Simulate a repeatable late font reflow in the renderer iframe.
+            const content = target.firstElementChild;
+            if (paddingTop === undefined) {
+              const last = target.querySelector(`[data-project-id="${ids.at(-1)}"]`).getBoundingClientRect();
+              const remaining = target.getBoundingClientRect().bottom - last.bottom;
+              paddingTop = parseFloat(content.style.paddingTop) + Math.max(0, Math.ceil(72 + remaining));
+            }
+            content.style.paddingTop = `${paddingTop}px`;
+          }
+          options.onclone?.(document, target);
           const tile = target.getBoundingClientRect();
           window.weeklyExportCheck = {
             scale: options.scale,
@@ -56,7 +65,7 @@ export async function observeWeeklyExport(page, ids) {
         }
       });
     };
-  }, ids);
+  }, { ids, reflowDuringCapture });
   return screenColors;
 }
 
@@ -81,10 +90,13 @@ export async function expectWeeklyExportPixels(page, png, screenColors) {
       if (!inFrame) return { inFrame };
       let whitePixels = 0;
       // The old white action pill occupied the right end of the title row.
-      for (let y = titleTop + 2; y < titleTop + titleHeight - 2; y++) {
-        for (let x = left + width * .7; x < left + width - 10; x++) {
-          if (colorAt(x, y).slice(0, 3).every(channel => channel >= 252)) whitePixels++;
-        }
+      const x = Math.ceil((left + width * .7) * scale);
+      const y = Math.ceil((titleTop + 2) * scale);
+      const right = Math.floor((left + width - 10) * scale);
+      const bottom = Math.floor((titleTop + titleHeight - 2) * scale);
+      const pixels = context.getImageData(x, y, right - x, bottom - y).data;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i] >= 252 && pixels[i + 1] >= 252 && pixels[i + 2] >= 252) whitePixels++;
       }
       return { inFrame, menuRemoved, whitePixels, colors: [
         colorAt(left + width * .72, top + height * .62),

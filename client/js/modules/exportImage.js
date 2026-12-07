@@ -76,8 +76,12 @@ export async function renderToCanvas(element, options = {}) {
     const originalOnClone = options.onclone;
     return window.html2canvas(element, {
         ...options, scale, useCORS: true, allowTaint: false, logging: false, removeContainer: true,
-        onclone: doc => { cleanExportDocument(doc); originalOnClone?.(doc); }
+        onclone: (doc, target) => { cleanExportDocument(doc); originalOnClone?.(doc, target); }
     });
+}
+
+function getExportHeight(content) {
+    return Math.ceil(Math.max(content.scrollHeight, content.getBoundingClientRect().height));
 }
 
 export async function captureImagePages(element, { backgroundColor, scale = 2 } = {}) {
@@ -105,21 +109,35 @@ export async function captureImagePages(element, { backgroundColor, scale = 2 } 
     try {
         bakeExportColors(element, clone);
         await waitForExportReady(clone);
-        const height = Math.ceil(Math.max(clone.scrollHeight, clone.getBoundingClientRect().height));
+        let height = getExportHeight(clone);
         const pixelBudget = window.innerWidth <= 720 ? 24000000 : 48000000;
-        scale = Math.min(scale, Math.sqrt(pixelBudget / (width * height)));
-        if (scale < 0.75) throw new Error('内容过多，请缩小日期范围或按人员分批导出');
-        const tiles = planImageTiles(width, height, scale);
-        const pages = [];
-        for (const tile of tiles) {
-            host.style.width = `${tile.width}px`; host.style.height = `${tile.height}px`;
-            clone.style.transform = `translate(${-tile.x}px, ${-tile.y}px)`;
-            clone.style.transformOrigin = 'top left';
-            const canvas = await renderToCanvas(host, { width: tile.width, height: tile.height, scale: tile.scale, backgroundColor });
-            pages.push({ url: canvas.toDataURL('image/png'), width: canvas.width, height: canvas.height, x: tile.x, y: tile.y });
-            canvas.width = 0; canvas.height = 0;
+        for (let attempt = 0; attempt < 3; attempt++) {
+            const outputScale = Math.min(scale, Math.sqrt(pixelBudget / (width * height)));
+            if (outputScale < 0.75) throw new Error('内容过多，请缩小日期范围或按人员分批导出');
+            const tiles = planImageTiles(width, height, outputScale);
+            const pages = [];
+            let renderedHeight = height;
+            for (const tile of tiles) {
+                host.style.width = `${tile.width}px`; host.style.height = `${tile.height}px`;
+                clone.style.transform = `translate(${-tile.x}px, ${-tile.y}px)`;
+                clone.style.transformOrigin = 'top left';
+                const canvas = await renderToCanvas(host, {
+                    width: tile.width, height: tile.height, scale: tile.scale, backgroundColor,
+                    onclone(_doc, target) {
+                        // The renderer may load fonts that reflow the cloned content.
+                        renderedHeight = Math.max(renderedHeight, getExportHeight(target.firstElementChild));
+                    }
+                });
+                if (renderedHeight === height) {
+                    pages.push({ url: canvas.toDataURL('image/png'), width: canvas.width, height: canvas.height, x: tile.x, y: tile.y });
+                }
+                canvas.width = 0; canvas.height = 0;
+                if (renderedHeight > height) break;
+            }
+            if (renderedHeight === height) return pages;
+            height = renderedHeight;
         }
-        return pages;
+        throw new Error('导出内容仍在调整，请稍后重试');
     } finally { host.remove(); }
 }
 
