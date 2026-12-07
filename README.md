@@ -15,7 +15,7 @@
 | 源码 **v3.89** | `main`，注解标签 `v3.89` | 使用 `docker-compose.dev.yml` 隔离验收。 |
 | 公开 Docker 镜像 **3.89** | `sexyfeifan/scheduling-tool:3.89`，Linux amd64 / arm64 | 双架构已回拉验证；`latest` 指向同一摘要。 |
 
-本次升级与兼容性验收见 [v3.85 发布报告](docs/RELEASE-v3.85.md)。源码和默认部署版本见 [version.json](version.json)。功能列表包含当前源码能力，新增功能和本地验收见 [CHANGELOG.md](CHANGELOG.md)，公开镜像见 [Docker Hub](https://hub.docker.com/r/sexyfeifan/scheduling-tool/tags)。
+本次升级与兼容性验收见 [v3.86–v3.89 发布记录](docs/RELEASE-v3.89.md)。源码和默认部署版本见 [version.json](version.json)。功能列表包含当前源码能力，新增功能和本地验收见 [CHANGELOG.md](CHANGELOG.md)，公开镜像见 [Docker Hub](https://hub.docker.com/r/sexyfeifan/scheduling-tool/tags)。
 
 从源码部署到外网时，建议设置 `WORKSPACE_PASSWORD`（至少 12 位）和可选 `WORKSPACE_USERNAME`（默认 `admin`），
 并通过 HTTPS 访问。浏览器登录一次工作区后，新增、移动、图片导出仍无需重复确认；
