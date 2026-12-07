@@ -1,6 +1,7 @@
 const path = require('path');
 const fsNative = require('fs');
 const fs = fsNative.promises;
+const { randomUUID } = require('node:crypto');
 
 const {
   APP_CREATE_DATE,
@@ -29,6 +30,7 @@ function createSqliteStore(options = {}) {
   const historyRetentionDays = Number(options.historyRetentionDays ?? HISTORY_RETENTION_DAYS);
 
   let db = null;
+  let initialization;
   let restoring = false;
 
   function getDb() {
@@ -39,8 +41,18 @@ function createSqliteStore(options = {}) {
   }
 
   async function ensureBootstrapFiles() {
-    if (db) return;
+    if (!initialization) {
+      initialization = bootstrap().catch(error => {
+        if (db?.open) db.close();
+        db = null;
+        initialization = undefined;
+        throw error;
+      });
+    }
+    return initialization;
+  }
 
+  async function bootstrap() {
     await fs.mkdir(dataDir, { recursive: true });
     await fs.mkdir(backupDir, { recursive: true });
     // Ensure SQLite temp directory exists (set via TMPDIR env var)
@@ -99,16 +111,27 @@ function createSqliteStore(options = {}) {
     // 任何既有数据库迁移前都先生成一致性快照。
     const pendingMigrations = databaseExisted ? getPendingSqliteMigrations(db) : [];
     if (pendingMigrations.length > 0) {
-      db.pragma('wal_checkpoint(TRUNCATE)');
-      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-      const migrationDir = path.join(backupDir, `before_migration_${stamp}`);
-      await fs.mkdir(migrationDir, { recursive: true });
-      await fs.copyFile(dbPath, path.join(migrationDir, 'app.db'));
-      await fs.writeFile(path.join(migrationDir, 'manifest.json'), JSON.stringify({
-        createdAt: new Date().toISOString(),
-        database: 'app.db',
-        pendingMigrations: pendingMigrations.map(item => item.version)
-      }, null, 2), 'utf8');
+      const createdAt = new Date().toISOString();
+      const stamp = createdAt.replace(/[:.]/g, '-');
+      const pendingDir = await fs.mkdtemp(path.join(backupDir, '.pending-migration-'));
+      try {
+        const snapshotPath = path.join(pendingDir, 'app.db');
+        await db.backup(snapshotPath);
+        const snapshot = new Database(snapshotPath, { readonly: true, fileMustExist: true });
+        let counts;
+        try {
+          if (!snapshot.pragma('quick_check').every(row => row.quick_check === 'ok')) throw new Error('升级前数据库副本校验失败');
+          counts = snapshot.prepare(`SELECT COUNT(*) AS dates, COALESCE(SUM(json_array_length(data)), 0) AS projects,
+            (SELECT COUNT(*) FROM history) AS history FROM schedules`).get();
+        } finally { snapshot.close(); }
+        await fs.writeFile(path.join(pendingDir, 'manifest.json'), JSON.stringify({
+          createdAt, database: 'app.db', counts, pendingMigrations: pendingMigrations.map(item => item.version)
+        }, null, 2), { mode: 0o600 });
+        await fs.rename(pendingDir, path.join(backupDir, `before_migration_${stamp}_${randomUUID()}`));
+      } catch (error) {
+        await fs.rm(pendingDir, { recursive: true, force: true });
+        throw error;
+      }
     }
 
     // Run SQLite schema migrations
@@ -153,7 +176,15 @@ function createSqliteStore(options = {}) {
     const unwrap = raw => raw && raw.schemaVersion && Object.hasOwn(raw, 'data') ? raw.data : raw;
     const rawSchedules = schedulesExist ? fsNative.readFileSync(jsonSchedules, 'utf8') : null;
     const rawSettings = settingsExist ? fsNative.readFileSync(jsonSettings, 'utf8') : null;
-    const source = { schedules: rawSchedules ? unwrap(JSON.parse(rawSchedules)) : [], settings: rawSettings ? unwrap(JSON.parse(rawSettings)) : {} };
+    function parseLegacyFile(raw, file, fallback) {
+      if (raw === null) return fallback;
+      try { return unwrap(JSON.parse(raw)); }
+      catch (error) { throw new Error(`旧版文件 ${path.basename(file)} 无效：${error.message}`, { cause: error }); }
+    }
+    const source = {
+      schedules: parseLegacyFile(rawSchedules, jsonSchedules, []),
+      settings: parseLegacyFile(rawSettings, jsonSettings, {})
+    };
     require('./backupFormat').validateBackupData(source);
     const snapshotDir = await fs.mkdtemp(path.join(backupDir, 'before_json_import_'));
     if (rawSchedules !== null) await fs.writeFile(path.join(snapshotDir, 'schedules.json'), rawSchedules, { mode: 0o600 });
@@ -207,11 +238,22 @@ function createSqliteStore(options = {}) {
       incrementContentRevision();
     })();
     // Periodic WAL checkpoint to prevent WAL file from growing unbounded
-    try { getDb().pragma('wal_checkpoint(PASSIVE)'); } catch (_) {}
+    if (!getDb().inTransaction) {
+      try { getDb().pragma('wal_checkpoint(PASSIVE)'); } catch (_) {}
+    }
   }
 
   function deleteScheduleDate(date) {
     getDb().transaction(() => { getDb().prepare('DELETE FROM schedules WHERE date = ?').run(date); incrementContentRevision(); })();
+  }
+
+  function writeChangedScheduleDates(changes) {
+    getDb().transaction(() => {
+      for (const { date, id, projects } of changes) {
+        if (projects.length) writeScheduleDate(date, id, projects);
+        else deleteScheduleDate(date);
+      }
+    }).immediate();
   }
 
   function readSettings() {
@@ -272,7 +314,7 @@ function createSqliteStore(options = {}) {
       .run('main', JSON.stringify(normalized));
   }
 
-  function appendHistory({ action, date, before, after, detail, category, ip, user_agent }) {
+  function appendHistory({ action, date, before, after, detail, category, ip, user_agent }, { required = false } = {}) {
     try {
       const now = new Date();
       const todayStr = now.toISOString().slice(0, 10);
@@ -312,6 +354,7 @@ function createSqliteStore(options = {}) {
       ).toISOString();
       if (historyRetentionDays > 0) getDb().prepare('DELETE FROM history WHERE ts < ? AND id > ?').run(retentionBoundary, protectedId);
     } catch (err) {
+      if (required) throw err;
       logger.error(err, 'appendHistory failed');
     }
   }
@@ -521,6 +564,7 @@ function createSqliteStore(options = {}) {
     readScheduleByDate,
     writeSchedules,
     writeScheduleDate,
+    writeChangedScheduleDates,
     deleteScheduleDate,
     readSettings,
     writeSettings,

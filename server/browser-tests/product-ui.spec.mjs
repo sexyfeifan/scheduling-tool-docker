@@ -123,6 +123,49 @@ test('backs up and previews a recovery point through the administrator interface
   await expect(page.locator('#backup-preview-modal')).toBeVisible(); await expect(page.locator('#backup-preview-body')).toContainText('项目总数');
 });
 
+test('a move already started in the UI does not overwrite a more recent move of the same card', async ({ page, request, isMobile }) => {
+  const current = new Date();
+  const monday = new Date(current);
+  monday.setDate(current.getDate() - ((current.getDay() + 6) % 7));
+  const format = day => `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+  const week = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(monday);
+    date.setDate(monday.getDate() + index);
+    return format(date);
+  });
+  const sourceDate = isMobile ? today() : week[0];
+  const [firstDate, staleTarget] = week.filter(day => day !== sourceDate);
+  const name = `多人拖卡_${Date.now()}`;
+  const created = await (await request.post('/api/schedules/projects', { data: { date: sourceDate, project: { name } } })).json();
+  await page.goto('/');
+  const card = page.locator('.project-card').filter({ hasText: name }).filter({ visible: true }).first();
+  await expect(card).toBeVisible();
+  let drop;
+  if (isMobile) {
+    await card.dispatchEvent('touchstart');
+    const sheet = page.locator('#mobile-move-sheet');
+    await expect(sheet).toBeVisible();
+    drop = () => sheet.locator('button').nth(week.indexOf(staleTarget)).click();
+  } else {
+    const transfer = await page.evaluateHandle(() => new window.DataTransfer());
+    await card.dispatchEvent('dragstart', { dataTransfer: transfer });
+    const columns = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+    drop = () => page.locator(`#${columns[week.indexOf(staleTarget)]}`).dispatchEvent('drop', { dataTransfer: transfer });
+  }
+  const firstMove = await request.post('/api/schedules/batch', { data: {
+    action: 'move', projectIds: [created.project.id], params: { expectedSourceDate: sourceDate, targetDate: firstDate }
+  } });
+  expect(firstMove.ok()).toBe(true);
+  const [response] = await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).pathname === '/api/schedules/batch'), drop()
+  ]);
+  expect(response.status()).toBe(409);
+  await expect(page.locator('#undo-action')).toBeDisabled();
+  const schedules = await (await request.get('/api/schedules')).json();
+  expect(Object.entries(schedules).filter(([, projects]) => projects.some(project => project.id === created.project.id))
+    .map(([date]) => date)).toEqual([firstDate]);
+});
+
 test('renders historical role options as literal text in administrator settings', async ({ page, request }) => {
   const settings = await (await request.get('/api/settings')).json();
   const value = '</textarea><img data-role-injected="true" src="invalid"> & 原始人员';

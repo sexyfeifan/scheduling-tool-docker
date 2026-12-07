@@ -175,10 +175,11 @@ export function createApiClient({
             rememberSchedules({ [date]: [] });
             return result;
         },
-        batchSchedules: async (payload) => {
+        batchSchedules: async (payload, expectedEpoch) => {
             const result = await request('/schedules/batch', {
                 method: 'POST',
-                body: JSON.stringify(payload)
+                body: JSON.stringify(payload),
+                headers: expectedEpoch ? { 'x-data-epoch': expectedEpoch } : {}
             });
             if (result.schedules) rememberSchedules(result.schedules, true);
             return result;

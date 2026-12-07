@@ -119,6 +119,16 @@ const SQLITE_MIGRATIONS = [
       db.exec('CREATE INDEX IF NOT EXISTS history_ts_idx ON history(ts DESC)');
     }
   },
+  {
+    version: 6,
+    description: '保护直接升级时已存在的操作历史',
+    up: (db) => {
+      const newest = db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM history').get().id;
+      const previous = Number(db.prepare("SELECT value FROM version WHERE key = 'protected_history_id'").get()?.value || 0);
+      db.prepare("INSERT OR REPLACE INTO version (key, value) VALUES ('protected_history_id', ?)")
+        .run(String(Math.max(newest, previous)));
+    }
+  },
 ];
 
 /**

@@ -1,6 +1,6 @@
 # 罐头场通告排期 — Docker 版本
 
-> 当前源码：**v3.85**（已发布）| 已发布镜像：`sexyfeifan/scheduling-tool:3.85`
+> 当前源码：**v3.86**（本地开发，未发布镜像）| 已发布镜像：`sexyfeifan/scheduling-tool:3.85`
 
 拍摄通告、人员调度和制作进度的 Docker 工作区，适合制片团队在 NAS 或服务器上共享排期。
 

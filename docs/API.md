@@ -1,6 +1,6 @@
 # 罐头场通告排期系统 — API 文档
 
-> 版本：v3.85（已发布）| Base URL: `/api`
+> 版本：v3.86（本地开发）| Base URL: `/api`
 > 更新日期：2026-12-06
 
 ---
@@ -283,6 +283,8 @@
 ```
 
 v3.72 响应额外包含操作前 `beforeSchedules` 和操作后 `schedules` 完整映射。
+
+v3.86 移动请求可在 `params.expectedSourceDate` 提供操作时所在日期。项目已离开该日期时返回 `409 SCHEDULE_CONFLICT`。响应中的 `changedDates` 是本次实际写入的日期，撤销时按这些日期读取前后快照。旧调用仍可只发送目标日期。
 移动后目标日期超过 500 个项目时返回 `409`，不会截断或移动任何项目。
 
 ### DELETE /api/schedules/:date

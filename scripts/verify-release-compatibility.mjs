@@ -2,7 +2,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -12,9 +13,11 @@ process.env.LOG_LEVEL ||= 'silent';
 const { createApp } = require('./app');
 const { inspectBackupDocument } = require('./services/backupFormat');
 const Database = require('better-sqlite3');
+const { productVersion } = require('../version.json');
 const writeFixtures = process.argv.includes('--write-fixtures');
 const tags = process.argv.slice(2).filter(arg => arg !== '--write-fixtures');
-if (!tags.length) tags.push('v3.72', 'v3.80', 'v3.81', 'v3.82', 'v3.83', 'v3.84');
+if (!tags.length) tags.push(...['3.72', '3.80', '3.81', '3.82', '3.83', '3.84', '3.85', '3.86', '3.87', '3.88']
+  .filter(version => Number(version) < Number(productVersion)).map(version => `v${version}`));
 // These original release commits are ancestors of the active branch. Their old
 // tags were never published; publishing them would execute obsolete release CI.
 const historicalSources = {
@@ -22,6 +25,45 @@ const historicalSources = {
   'v3.80': '0bde785972e5ce853a66c9d802361be62265d33a'
 };
 const dataOnly = snapshot => ({ settings: snapshot.settings, schedules: snapshot.schedules, history: snapshot.history });
+
+async function startAndReadDatabase(dataDir, backupDir, { verifyPassword }) {
+  const password = 'isolated-compatibility-test-password';
+  const child = spawn(process.execPath, [path.join(root, 'server', 'server.js')], {
+    env: { ...process.env, DATA_DIR: dataDir, BACKUP_DIR: backupDir, BACKUP_REPLICA_DIR: '', WORKSPACE_PASSWORD: '',
+      LOG_LEVEL: 'info', PORT: '0', BACKUP_PASSWORD: password, HISTORY_RETENTION_DAYS: '90', HISTORY_DAILY_LIMIT: '200' },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  const exited = once(child, 'close');
+  let output = '';
+  try {
+    const port = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`启动验收超时：${output}`)), 15000);
+      child.once('close', code => { clearTimeout(timer); reject(new Error(`服务提前退出 (${code})：${output}`)); });
+      child.once('error', error => { clearTimeout(timer); reject(error); });
+      child.stderr.on('data', chunk => { output += chunk; });
+      child.stdout.on('data', chunk => {
+        output += chunk;
+        const portMatch = output.match(/服务器运行在端口 (\d+)/);
+        if (portMatch) { clearTimeout(timer); resolve(portMatch[1]); }
+      });
+    });
+    const base = `http://127.0.0.1:${port}/api`;
+    assert.equal((await fetch(`${base}/ready`, { signal: AbortSignal.timeout(5000) })).status, 200);
+    if (verifyPassword) {
+      const response = await fetch(`${base}/verify-password`, { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ password }), signal: AbortSignal.timeout(5000) });
+      assert.equal((await response.json()).valid, true);
+    }
+    const exported = await fetch(`${base}/backups/export`, {
+      headers: { 'x-admin-password': password }, signal: AbortSignal.timeout(5000)
+    });
+    assert.equal(exported.status, 200);
+    return (await exported.json()).data;
+  } finally {
+    if (child.exitCode === null) child.kill('SIGTERM');
+    await exited;
+  }
+}
 
 for (const tag of tags) {
   if (!/^v\d+\.\d{2}$/.test(tag)) throw new Error(`无效版本标签: ${tag}`);
@@ -51,7 +93,7 @@ for (const tag of tags) {
       platforms: ['微博', '抖音', 'B站', '小红书', '视频号'], orientations: ['横屏', '竖屏'],
       customFields: { makeup: '测试化妆', note: '保留自定义字段' },
       legacyFields: { opaque: { list: [1, true, null, '保留未知数据'], nested: { future: '完整保留' } } }, workflow }] }]);
-    old.store.replaceHistory([{ id: 7, ts: '2026-12-05T04:00:00.000Z', action: '兼容测试操作', date: '2026-12-05', detail: '历史详情\n第二行',
+    old.store.replaceHistory([{ id: 7, ts: '2020-12-05T04:00:00.000Z', action: '兼容测试操作', date: '2026-12-05', detail: '历史详情\n第二行',
       before_json: JSON.stringify({ old: '旧值' }), after_json: JSON.stringify({ new: '新值' }), category: 'schedule', ip: '127.0.0.1', user_agent: 'compat-fixture' }]);
     const original = dataOnly(old.store.createSnapshot());
     const document = old.backupService.exportBackupDocument('synthetic-compatibility-fixture');
@@ -61,9 +103,14 @@ for (const tag of tags) {
     const upgradeData = path.join(temp, 'upgraded-data'); await fs.mkdir(upgradeData);
     const oldDb = new Database(path.join(temp, 'old-data/app.db'), { readonly: true });
     try { await oldDb.backup(path.join(upgradeData, 'app.db')); } finally { oldDb.close(); }
-    const upgraded = createApp({ dataDir: upgradeData, backupDir: path.join(temp, 'upgrade-backups'), backupPassword: 'isolated-compatibility-test-password' });
-    runtimes.push(upgraded); await upgraded.store.ensureBootstrapFiles();
-    assert.deepStrictEqual(dataOnly(upgraded.store.createSnapshot()), original, `${tag} 已有数据库内容变化`);
+    for (const verifyPassword of [true, false]) {
+      const upgraded = await startAndReadDatabase(upgradeData, path.join(temp, 'upgrade-backups'), { verifyPassword });
+      assert.deepStrictEqual(upgraded.settings, original.settings, `${tag} 已有设置变化`);
+      assert.deepStrictEqual(upgraded.schedules, original.schedules, `${tag} 已有排期变化`);
+      assert.deepStrictEqual(upgraded.history.filter(record => record.id <= 7), original.history, `${tag} 已有历史变化`);
+      if (verifyPassword) assert.equal(upgraded.history.filter(record => record.id > 7 && record.action === '密码验证').length, 1);
+      assert.equal(upgraded.history.filter(record => record.action === '启动').length, verifyPassword ? 1 : 2);
+    }
 
     const restored = createApp({ dataDir: path.join(temp, 'restored-data'), backupDir: path.join(temp, 'restore-backups'), backupPassword: 'isolated-compatibility-test-password' });
     runtimes.push(restored); await restored.store.ensureBootstrapFiles(); await restored.backupService.restorePayload(document);

@@ -360,7 +360,7 @@ const scheduleAPI = {
     },
     deleteSchedule: (date) => withEditAccess(() => apiClient.deleteSchedule(date)),
     batchSchedules: (payload) => withEditAccess(() => apiClient.batchSchedules(payload)),
-    moveProjects: (payload) => apiClient.batchSchedules(payload)
+    moveProjects: (payload, expectedEpoch) => apiClient.batchSchedules(payload, expectedEpoch)
 };
 
 function isScheduleWriteLocked() {
@@ -4522,8 +4522,11 @@ async function createMultipleProjects(projectNames, date) {
 }
 
 // 拖拽开始
+let dragDataEpoch = '';
+
 function handleDragStart(e) {
     dragSrcElement = this;
+    dragDataEpoch = apiClient.getDataEpoch();
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/html', this.innerHTML);
     this.classList.add('dragging');
@@ -4589,22 +4592,9 @@ async function handleDrop(e) {
             }
         }
         
-        if (targetDate) {
+        if (targetDate && targetDate !== srcDate) {
             try {
-                const project = (scheduleData[srcDate] || []).find(item => item.id === projectId);
-                if (!project || !project.id) throw new Error('项目缺少稳定 ID，请刷新页面后重试');
-
-                const result = await scheduleAPI.moveProjects({
-                    action: 'move',
-                    projectIds: [project.id],
-                    params: { targetDate }
-                });
-                if (!result || result.affected !== 1) throw new Error('服务器未能移动该项目，请刷新页面后重试');
-
-                scheduleData = result.schedules;
-                pushUndoSnapshot('拖拽移动项目', result.beforeSchedules, cloneScheduleState(), [srcDate, targetDate]);
-                renderSchedule();
-                showToast('项目已移动', 'success');
+                await moveCard(srcDate, targetDate, projectId, dragDataEpoch);
             } catch (error) {
                 console.error('拖拽项目时出错:', error);
                 showToast(error.message || '拖拽项目时出错，请重试', 'error');
@@ -4624,6 +4614,7 @@ function showMobileMoveSheet(srcDate, _srcIndex, cardEl) {
     if (existing) existing.remove();
 
     const weekDates = getWeekDates(currentMonday);
+    const expectedEpoch = apiClient.getDataEpoch();
     const dayNames = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
     const today = formatDate(new Date());
 
@@ -4652,7 +4643,7 @@ function showMobileMoveSheet(srcDate, _srcIndex, cardEl) {
         btn.disabled = isSrc;
         btn.innerHTML = `<span style="font-size:11px;">${dayNames[i]}</span><span style="font-size:16px;">${d.getDate()}</span>`;
         if (!isSrc) {
-            btn.addEventListener('click', () => moveProjectToDate(srcDate, dateStr, sheet, cardEl));
+            btn.addEventListener('click', () => moveProjectToDate(srcDate, dateStr, sheet, cardEl, expectedEpoch));
         }
         grid.appendChild(btn);
     });
@@ -4680,7 +4671,27 @@ function showMobileMoveSheet(srcDate, _srcIndex, cardEl) {
     document.body.appendChild(sheet);
 }
 
-async function moveProjectToDate(srcDate, targetDate, sheetEl, cardEl) {
+async function moveCard(sourceDate, targetDate, projectId, expectedEpoch) {
+    if (!projectId) throw new Error('项目缺少稳定 ID，请刷新页面后重试');
+    let result;
+    try {
+        result = await scheduleAPI.moveProjects({
+            action: 'move',
+            projectIds: [projectId],
+            params: { expectedSourceDate: sourceDate, targetDate }
+        }, expectedEpoch);
+    } catch (error) {
+        if (error.code === 'SCHEDULE_CONFLICT' || error.code === 'DATA_RESTORED') await loadScheduleData();
+        throw error;
+    }
+    if (result.affected !== 1) throw new Error('服务器未能移动该项目，请刷新页面后重试');
+    scheduleData = result.schedules;
+    pushUndoSnapshot('移动项目', result.beforeSchedules, scheduleData, result.changedDates || [sourceDate, targetDate]);
+    renderSchedule();
+    showToast('项目已移动', 'success');
+}
+
+async function moveProjectToDate(srcDate, targetDate, sheetEl, cardEl, expectedEpoch) {
     if (srcDate === targetDate) return;
     if (isScheduleWriteLocked()) {
         showToast(getScheduleWriteLockMessage(), 'warning');
@@ -4690,18 +4701,7 @@ async function moveProjectToDate(srcDate, targetDate, sheetEl, cardEl) {
         return;
     }
     try {
-        const project = (scheduleData[srcDate] || []).find(item => item.id === cardEl.dataset.projectId);
-        if (!project || !project.id) throw new Error('项目缺少稳定 ID，请刷新页面后重试');
-        const result = await scheduleAPI.moveProjects({
-            action: 'move',
-            projectIds: [project.id],
-            params: { targetDate }
-        });
-        if (!result || result.affected !== 1) throw new Error('服务器未能移动该项目，请刷新页面后重试');
-        scheduleData = result.schedules;
-        pushUndoSnapshot('触摸移动项目', result.beforeSchedules, cloneScheduleState(), [srcDate, targetDate]);
-        renderSchedule();
-        showToast('项目已移动', 'success');
+        await moveCard(srcDate, targetDate, cardEl.dataset.projectId, expectedEpoch);
     } catch (error) {
         console.error('移动项目时出错:', error);
         showToast(error.message || '移动项目时出错', 'error');

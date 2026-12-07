@@ -136,7 +136,7 @@ if (!apiSource.includes("errorPayload.message || errorPayload.error")) failures.
 if (!apiSource.includes("request('/schedules/batch'")) failures.push('前端 API 未接入排期批量事务接口');
 if (!apiSource.includes("request('/schedules/projects'")) failures.push('前端 API 未接入免密新增项目接口');
 if (!mainSource.includes("action: 'move'")) failures.push('项目拖拽未使用批量移动操作');
-if (!mainSource.includes('moveProjects: (payload) => apiClient.batchSchedules(payload)')) {
+if (!mainSource.includes('moveProjects: (payload, expectedEpoch) => apiClient.batchSchedules(payload, expectedEpoch)')) {
   failures.push('项目移动仍经过编辑密码确认包装');
 }
 if (!mainSource.includes("exportImageBtn.addEventListener('click', exportWeekViewAsImage)")) {

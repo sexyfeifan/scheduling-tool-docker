@@ -7,9 +7,61 @@ import { afterEach, expect, it } from 'vitest';
 import appModule from '../app.js';
 import format from '../services/backupFormat.js';
 import storeModule from '../services/sqliteStore.js';
+import Database from 'better-sqlite3';
 
 const cleanups = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
+it.each(['', '{"2026-12-01":'])('retries an invalid existing legacy schedules file after it is repaired: %s', async contents => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'scheduling-legacy-retry-'));
+  const store = storeModule.createSqliteStore({ dataDir: root, backupDir: path.join(root, 'backups') });
+  cleanups.push(async () => { if (store.db?.open) store.db.close(); await fs.rm(root, { recursive: true, force: true }); });
+  const file = path.join(root, 'schedules.json');
+  await fs.writeFile(file, contents);
+  await expect(store.ensureBootstrapFiles()).rejects.toThrow('schedules.json');
+  await fs.writeFile(file, JSON.stringify({ '2026-12-01': [{ name: '修正后的项目' }] }));
+  await store.ensureBootstrapFiles();
+  expect(store.readSchedules()[0].projects[0].name).toBe('修正后的项目');
+});
+
+it('backs up committed WAL rows before migration even when a reader pins the WAL', async () => {
+  const fixture = await context();
+  const { store } = fixture;
+  store.db.exec("DELETE FROM schema_migrations WHERE version >= 5; DELETE FROM version WHERE key = 'protected_history_id'");
+  store.db.pragma('wal_checkpoint(TRUNCATE)');
+  const reader = new Database(store.dbPath, { readonly: true });
+  cleanups.push(() => { if (reader.open) reader.close(); });
+  reader.exec('BEGIN');
+  expect(reader.prepare('SELECT COUNT(*) AS count FROM schedules').get().count).toBe(0);
+  store.writeSchedules([{ id: 'latest-date', date: '2026-12-01', projects: [{ id: 'latest-project', name: '已提交写入' }] }]);
+  store.replaceHistory([{ id: 17, ts: '2020-01-01T00:00:00Z', action: '已有历史', detail: '必须保留' }]);
+  const upgraded = storeModule.createSqliteStore({ dataDir: store.dataDir, backupDir: store.backupDir });
+  cleanups.push(() => { if (upgraded.db?.open) upgraded.db.close(); });
+  await upgraded.ensureBootstrapFiles();
+  const [folder] = (await fs.readdir(store.backupDir)).filter(name => name.startsWith('before_migration_'));
+  const snapshot = new Database(path.join(store.backupDir, folder, 'app.db'), { readonly: true });
+  try {
+    expect(snapshot.pragma('quick_check', { simple: true })).toBe('ok');
+    expect(snapshot.prepare('SELECT id FROM schedules').get()?.id).toBe('latest-date');
+    expect(snapshot.prepare('SELECT id, detail FROM history').get()).toEqual({ id: 17, detail: '必须保留' });
+  } finally { snapshot.close(); }
+  upgraded.appendHistory({ action: '启动' });
+  expect(upgraded.readAllHistory().map(record => record.action)).toEqual(['已有历史', '启动']);
+});
+
+it('aborts migration when a physical snapshot cannot be written, then permits retry', async () => {
+  const fixture = await context();
+  fixture.store.db.exec('DELETE FROM schema_migrations WHERE version >= 5');
+  fixture.store.writeSchedules([{ id: 'keep-date', date: '2026-12-01', projects: [{ name: '原始项目' }] }]);
+  const backupDir = path.join(fixture.root, 'retry-backups');
+  await fs.writeFile(backupDir, 'occupied by a file');
+  const upgraded = storeModule.createSqliteStore({ dataDir: fixture.store.dataDir, backupDir });
+  cleanups.push(() => { if (upgraded.db?.open) upgraded.db.close(); });
+  await expect(upgraded.ensureBootstrapFiles()).rejects.toThrow();
+  expect(fixture.store.db.prepare('SELECT MAX(version) AS version FROM schema_migrations').get().version).toBe(4);
+  await fs.rm(backupDir);
+  await upgraded.ensureBootstrapFiles();
+  expect(upgraded.readScheduleByDate('2026-12-01').id).toBe('keep-date');
+});
 async function context() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'scheduling-data-safety-'));
   const ctx = appModule.createApp({ dataDir: path.join(root, 'data'), backupDir: path.join(root, 'backups'), backupPassword: 'isolated-test-admin' });
@@ -161,8 +213,11 @@ it('retries a failed first JSON import atomically instead of accepting half the 
   await fs.writeFile(path.join(options.dataDir, 'settings.json'), '{broken');
   const first = storeModule.createSqliteStore(options); stores.push(first);
   await expect(first.ensureBootstrapFiles()).rejects.toThrow();
-  expect(first.readSchedules()).toEqual([]);
-  expect(first.db.prepare("SELECT value FROM version WHERE key='legacy_json_state'").get().value).toBe('pending'); first.db.close();
+  const failedDb = new Database(first.dbPath, { readonly: true });
+  try {
+    expect(failedDb.prepare('SELECT * FROM schedules').all()).toEqual([]);
+    expect(failedDb.prepare("SELECT value FROM version WHERE key='legacy_json_state'").get().value).toBe('pending');
+  } finally { failedDb.close(); }
   await fs.writeFile(path.join(options.dataDir, 'settings.json'), JSON.stringify({ extension: { intact: true } }));
   const second = storeModule.createSqliteStore(options); stores.push(second); await second.ensureBootstrapFiles();
   expect(second.readSchedules()[0].projects[0].name).toBe('完整迁移');
