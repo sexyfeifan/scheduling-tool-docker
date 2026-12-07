@@ -16,7 +16,6 @@ function uploadError(status, message) {
 function createBackupUploads(store) {
   const uploads = new Map();
   const tempDir = path.join(store.dataDir, '.tmp');
-  let checkedStaleDirectories = false;
 
   async function remove(upload) {
     clearTimeout(upload.timer);
@@ -34,7 +33,6 @@ function createBackupUploads(store) {
   }
 
   async function cleanStaleDirectories() {
-    if (checkedStaleDirectories) return;
     const directories = await fs.readdir(tempDir, { withFileTypes: true });
     const active = new Set([...uploads.values()].map(upload => upload.dir));
     for (const entry of directories) {
@@ -44,7 +42,6 @@ function createBackupUploads(store) {
       const info = await fs.stat(dir).catch(error => { if (error.code !== 'ENOENT') throw error; });
       if (info && Date.now() - info.mtimeMs >= UPLOAD_TTL_MS) await fs.rm(dir, { recursive: true, force: true });
     }
-    checkedStaleDirectories = true;
   }
 
   async function start(size) {
