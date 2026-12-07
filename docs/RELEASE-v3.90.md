@@ -1,6 +1,6 @@
 # v3.90 发布与验收记录
 
-2026 年 12 月 7 日。v3.90 已同步本地、GitHub、Forgejo 和 Docker Hub。默认 Compose 使用 `sexyfeifan/scheduling-tool:3.90`。飞牛现网保持 v3.89。
+2026 年 12 月 7 日。v3.90 已同步本地、GitHub、Forgejo 和 Docker Hub。默认 Compose 使用 `sexyfeifan/scheduling-tool:3.90`。飞牛 OS 随后从 v3.89 升至 v3.90，已逐项核对原排期、模板、设置与操作历史。
 
 ## 手机编辑页周图
 
