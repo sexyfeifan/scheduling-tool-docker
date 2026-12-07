@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures.mjs';
+import { expectWeeklyExportPixels, observeWeeklyExport, seedWeeklyExportCards } from './weekly-export-check.mjs';
 
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 test.beforeEach(async ({ request }) => {
@@ -51,16 +52,20 @@ for (const [background, pixel] of [['rgb(234,217,221)', [234,217,221,255]], ['rg
   expect(result).toEqual({ pixel, menuRemoved: true, transparent: true });
 });
 
-test('toolbar menu remains above cards and the weekly image export completes without a password prompt', async ({ page, request, isMobile }) => {
-  await request.post('/api/schedules/projects', { data: { date: today(), project: { name: '周图片图标边界', type: '视频', platforms: ['微博', '抖音', 'B站', '视频号', '小红书'], orientations: ['横屏', '竖屏'] } } });
+test('toolbar menu stays above cards and the weekly export PNG matches their colors without a password prompt', async ({ page, request, isMobile }) => {
+  const ids = await seedWeeklyExportCards(request, today());
   const prompts = []; page.on('dialog', async dialog => { prompts.push(dialog.message()); await dialog.dismiss(); });
-  await page.goto('/'); await page.locator('#toolbar-more summary').click();
+  await page.goto('/');
+  const colors = await observeWeeklyExport(page, ids);
+  await page.locator('#toolbar-more summary').click();
   expect(await page.locator('#heatmap-btn').evaluate(button => {
     const rect = button.getBoundingClientRect(); return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)?.closest('#heatmap-btn') === button;
   })).toBe(true);
   if (isMobile) await page.locator('#mobile-export-image').click(); else await page.locator('#export-image').click();
   await expect(page.locator('#download-image')).toBeEnabled({ timeout: 20000 });
-  expect(await page.locator('#export-canvas').evaluate(canvas => canvas.width * canvas.height)).toBeGreaterThan(100000);
+  const [popup] = await Promise.all([page.waitForEvent('popup'), page.locator('#open-in-new-tab').click()]);
+  await expectWeeklyExportPixels(page, popup.locator('img'), colors);
+  await popup.close();
   expect(prompts).toEqual([]); await expect(page.locator('.export-render-root')).toHaveCount(0);
 });
 

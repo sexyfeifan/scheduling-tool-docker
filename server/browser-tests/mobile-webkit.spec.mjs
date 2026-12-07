@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures.mjs';
+import { expectWeeklyExportPixels, observeWeeklyExport, seedWeeklyExportCards } from './weekly-export-check.mjs';
 
 const dateKey = () => {
   const date = new Date();
@@ -12,18 +13,17 @@ async function addProject(request, name) {
   expect(response.ok()).toBe(true);
 }
 
-test('mobile WebKit opens the generated weekly PNG for saving', async ({ page, request }) => {
-  await addProject(request, 'WebKit 周导出');
+test('mobile WebKit opens the weekly PNG with the correct card colors and no white action pill', async ({ page, request }) => {
+  const ids = await seedWeeklyExportCards(request, dateKey());
   await page.goto('/');
+  const colors = await observeWeeklyExport(page, ids);
   await page.locator('#toolbar-more summary').click();
   await page.locator('#mobile-export-image').click();
   const button = page.locator('#download-image');
   await expect(button).toBeEnabled({ timeout: 20000 });
   const [popup] = await Promise.all([page.waitForEvent('popup', { timeout: 5000 }), button.click()]);
   await expect(popup.getByText('长按图片 → 保存到照片')).toBeVisible();
-  const image = popup.locator('img');
-  await expect.poll(() => image.evaluate(img => img.naturalWidth)).toBeGreaterThan(600);
-  await expect(image).toHaveAttribute('src', /^data:image\/png;base64,/);
+  await expectWeeklyExportPixels(page, popup.locator('img'), colors);
   await popup.close();
 });
 

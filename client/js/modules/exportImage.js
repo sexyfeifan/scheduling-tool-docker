@@ -96,6 +96,10 @@ export async function captureImagePages(element, { backgroundColor, scale = 2 } 
         item.style.overflow = 'visible'; item.style.maxWidth = 'none';
         item.style.width = `${sourceScrollers[index].scrollWidth}px`; item.scrollLeft = 0; item.scrollTop = 0;
     });
+    // The host positions the export offscreen. Keep the cloned content inside
+    // the host instead of carrying the source's staging offsets into each tile.
+    clone.style.position = 'relative';
+    clone.style.inset = 'auto';
     clone.style.width = `${width}px`; clone.style.maxWidth = 'none'; clone.style.margin = '0';
     host.appendChild(clone); document.body.appendChild(host);
     try {
