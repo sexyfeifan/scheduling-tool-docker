@@ -173,8 +173,9 @@ function createSchedulesRouter({ store, sendUpdateToClients, requireEditAccess }
 
     const before = existing ? existing.projects : null;
 
-    if (normalizedProjects.length) store.writeScheduleDate(date, existing ? existing.id : generateId('schedule'), normalizedProjects);
-    else store.deleteScheduleDate(date);
+    store.writeChangedScheduleDates([{
+      date, id: existing ? existing.id : generateId('schedule'), projects: normalizedProjects
+    }]);
 
     const detail = buildSaveDetail(date, before, normalizedProjects);
     addHistoryRecord(store, req, 'schedule', '保存排期', detail, detail, date);

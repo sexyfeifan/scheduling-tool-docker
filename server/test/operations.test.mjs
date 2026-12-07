@@ -167,20 +167,38 @@ it('roundtrips unknown date fields through a restore and edits without rewriting
   expect(ctx.backupService.exportBackupDocument().data).toEqual(backup.data);
 });
 
+it('retains date metadata when cards leave and removes it on explicit date deletion', async () => {
+  const ctx = await context();
+  const api = request(ctx.server);
+  const date = '2026-12-01';
+  await ctx.backupService.restorePayload({ settings: {}, schedules: [
+    { date, id: 'noted_day', dayNote: '属于原日期', projects: [{ id: 'p', name: '移动项目' }] }
+  ] });
+  await api.post('/api/schedules/batch').send({
+    action: 'move', projectIds: ['p'], params: { targetDate: '2026-12-02', sourceDate: date }
+  }).expect(200);
+  expect(ctx.store.readScheduleByDate(date)).toEqual({ date, id: 'noted_day', projects: [], dayNote: '属于原日期' });
+  await api.post('/api/schedules').send({ date, projects: [] }).expect(200);
+  expect(ctx.store.readScheduleByDate(date)).toMatchObject({ id: 'noted_day', dayNote: '属于原日期' });
+  await api.delete(`/api/schedules/${date}`).expect(200);
+  expect(ctx.store.readScheduleByDate(date)).toBeNull();
+});
+
 it('finds older category matches before limiting history, including inferred records', async () => {
   const ctx = await context();
   ctx.store.replaceHistory([
     { id: 1, ts: '2026-11-01T00:00:00Z', action: '旧模板操作', date: '2026-11-01' },
+    { id: 2, ts: '2026-11-02T00:00:00Z', action: '兼容设置', date: '2026-11-01' },
     ...Array.from({ length: 12 }, (_, i) => ({
-      id: 2 + i, ts: `2026-11-${i + 10}T00:00:00Z`, action: '读取', date: '2026-11-01', category: 'system'
+      id: 3 + i, ts: `2026-11-${i + 10}T00:00:00Z`, action: '读取', date: '2026-11-01', category: 'system'
     })),
     { id: 20, ts: '2026-11-30T00:00:00Z', action: '更新', date: '2026-11-01', category: 'settings' }
   ]);
   ctx.store.db.prepare("UPDATE history SET category = '' WHERE id = 1").run();
   for (const date of [undefined, '2026-11-01']) {
     const history = await request(ctx.server).get('/api/history').set('x-admin-password', 'isolated-test-admin')
-      .query({ ...(date ? { date } : {}), category: 'settings', limit: 2 }).expect(200);
-    expect(history.body.map(record => record.id)).toEqual([20, 1]);
+      .query({ ...(date ? { date } : {}), category: 'settings', limit: 3 }).expect(200);
+    expect(history.body.map(record => record.id)).toEqual([20, 2, 1]);
   }
 });
 

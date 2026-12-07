@@ -253,8 +253,9 @@ function createSqliteStore(options = {}) {
 
   function writeChangedScheduleDates(changes) {
     getDb().transaction(() => {
+      const hasExtensions = getDb().prepare("SELECT 1 FROM schedules WHERE date = ? AND extra_json <> '{}'");
       for (const { date, id, projects } of changes) {
-        if (projects.length) writeScheduleDate(date, id, projects);
+        if (projects.length || hasExtensions.get(date)) writeScheduleDate(date, id, projects);
         else deleteScheduleDate(date);
       }
     }).immediate();
@@ -386,8 +387,10 @@ function createSqliteStore(options = {}) {
   function inferCategory(record) {
     if (record.category && record.category !== 'system') return record.category;
     const action = (record.action || '').toLowerCase();
-    const detail = (record.detail || '').toLowerCase();
-    const text = action + ' ' + detail;
+    // The category column was added with a 'system' default. For those
+    // records, infer from the original action without considering user data
+    // in the details of actual system events.
+    const text = record.category === 'system' ? action : action + ' ' + (record.detail || '').toLowerCase();
     if (/删除|创建|编辑|排期|批量|移动|复制|排序/.test(text)) return 'schedule';
     if (/设置|模板|职能|平台|类型|密码|分享|访问控制/.test(text)) return 'settings';
     if (/密码|验证|登录|解锁/.test(text)) return 'access';
@@ -404,12 +407,12 @@ function createSqliteStore(options = {}) {
       values.push(date);
     }
     if (category) {
-      conditions.push("(category = ? OR category IS NULL OR category = '')");
+      conditions.push("(category = ? OR category IS NULL OR category IN ('', 'system'))");
       values.push(category);
     }
     const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
     const sql = `SELECT * FROM history${where} ORDER BY ts DESC, id DESC`;
-    const decode = (row) => ({ ...decodeHistory(row), category: row.category || inferCategory(row) });
+    const decode = (row) => ({ ...decodeHistory(row), category: inferCategory(row) });
     if (!category) return getDb().prepare(sql + ' LIMIT ?').all(...values, limit).map(decode);
 
     const matches = [];
