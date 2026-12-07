@@ -52,3 +52,24 @@
 - GitHub Actions 负责源码质量和浏览器回归，不重复发布镜像；Forgejo 专用凭据留在本机钥匙串，不注入公共 CI。
 - 标签之后允许追加发布元数据及 `.dockerignore` 排除的回归测试/CI 修正，应用代码、版本和 schema 字段不得变化；脚本校验实际构建提交，已发布版本和标签不能覆盖。
 - 完成整批升级后，两个仓库的 main 快进到同一验收提交，保留阶段版本标签，避免默认分支落后。
+
+### 继续核验已上传的镜像
+
+如果版本镜像已经上传、双架构验证或 `latest` 更新中断，保留原版本标签，使用发布输出的镜像索引摘要继续验证。
+
+```bash
+VERSION=3.89 DOCKERHUB_NAMESPACE=sexyfeifan PUSH_LATEST=0 \
+  RESUME_DIGEST='sha256:替换为完整索引摘要' bash scripts/docker-build-push.sh
+```
+
+只核验时使用 `PUSH_LATEST=0`。准备提升 `latest` 时改用 `PUSH_LATEST=1`。脚本会对齐 GitHub、Forgejo 的版本源码，分别按 AMD64 和 ARM64 的架构摘要回拉，实际启动并试恢复数据，核对版本标签仍指向给定摘要后才更新 `latest`。此流程沿用原已上传构建。
+
+### 浏览器和大排期基线
+
+```bash
+npm --prefix server exec -- playwright install webkit
+SCHEDULING_WEBKIT=1 npm --prefix server run test:browser -- --project=mobile-webkit
+TZ=Asia/Shanghai node scripts/benchmark-scheduling.mjs
+```
+
+WebKit 自动化测试覆盖周图保存入口、横屏只读及长按取消。iOS 照片写入权限和真机长按保存需在 iPhone 或 iPad 上单独验收。性能脚本在临时库生成 260 日期、510 项目，输出单卡编辑、跨日移动的请求和响应字节数以及全景导出的耗时、图片数量、PNG 字节和最大画布 RGBA 像素预算。像素预算用于比较输出规模，真实浏览器峰值内存需单独测量。

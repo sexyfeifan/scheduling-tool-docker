@@ -8,7 +8,8 @@ VERSION="${VERSION:-}"
 PLATFORMS="${PLATFORMS:-linux/amd64,linux/arm64}"
 PUSH_LATEST="${PUSH_LATEST:-1}"
 BUILDER_NAME="${BUILDER_NAME:-scheduling-tool-multiarch}"
-EXPECTED_VERSION="$(node -p "require('${ROOT_DIR}/version.json').productVersion")"
+EXPECTED_VERSION="$(node -p 'require(process.argv[1]).productVersion' "${ROOT_DIR}/version.json")"
+RESUME_DIGEST="${RESUME_DIGEST:-}"
 
 if [[ -z "${DOCKERHUB_NAMESPACE}" ]]; then
   echo "DOCKERHUB_NAMESPACE is required"
@@ -30,16 +31,30 @@ if [[ "${VERSION}" != "${EXPECTED_VERSION}" ]]; then
   exit 1
 fi
 
+if [[ -n "$RESUME_DIGEST" && ! "$RESUME_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+  echo 'RESUME_DIGEST 必须是已上传版本的 SHA-256 镜像索引摘要' >&2
+  exit 1
+fi
+
 node "${ROOT_DIR}/scripts/check-version.mjs"
 bash "${ROOT_DIR}/scripts/release-check.sh"
 (cd "${ROOT_DIR}/server" && npm run test:browser)
-bash "${ROOT_DIR}/scripts/sync-code-remotes.sh"
 BUILD_COMMIT="$(node "${ROOT_DIR}/scripts/verify-release-source.mjs" --print-commit)"
+FULL_IMAGE="${DOCKERHUB_NAMESPACE}/${IMAGE_NAME}"
+verify_published() {
+  SMOKE_PLATFORMS="$PLATFORMS" PUSH_LATEST="$PUSH_LATEST" \
+    bash "${ROOT_DIR}/scripts/verify-published-image.sh" "${FULL_IMAGE}" "${VERSION}" "$1" "${BUILD_COMMIT}"
+}
+if [[ -n "$RESUME_DIGEST" ]]; then
+  bash "${ROOT_DIR}/scripts/sync-code-remotes.sh" --verify-only
+  verify_published "$RESUME_DIGEST"
+  exit 0
+fi
+
 BUILD_ROOT="$(mktemp -d)"
 trap 'rm -rf "$BUILD_ROOT"' EXIT
 git -C "$ROOT_DIR" archive "$BUILD_COMMIT" | tar -x -C "$BUILD_ROOT"
 
-FULL_IMAGE="${DOCKERHUB_NAMESPACE}/${IMAGE_NAME}"
 if docker buildx imagetools inspect "${FULL_IMAGE}:${VERSION}" >"$BUILD_ROOT/registry-check.log" 2>&1; then
   echo '该版本镜像已存在，拒绝覆盖；请核验既有镜像或递增版本号' >&2; exit 1
 elif ! grep -Eqi 'manifest unknown|not found|no such manifest' "$BUILD_ROOT/registry-check.log"; then
@@ -64,6 +79,8 @@ for target_platform in ${PLATFORMS//,/ }; do
   SMOKE_PLATFORM="$target_platform" bash "$ROOT_DIR/scripts/verify-image-compatibility.sh" "$local_image"
 done
 
+bash "${ROOT_DIR}/scripts/sync-code-remotes.sh"
+
 TAGS=(
   "--tag" "${FULL_IMAGE}:${VERSION}"
 )
@@ -75,21 +92,12 @@ docker buildx build \
   --build-arg "VCS_REF=${BUILD_COMMIT}" \
   --provenance=mode=max \
   --sbom=true \
+  --metadata-file "$BUILD_ROOT/build-metadata.json" \
   "${TAGS[@]}" \
   --push \
   "${BUILD_ROOT}"
 
-# 回拉不可变架构摘要验证，成功后才提升 latest。
-INDEX_DIGEST="$(docker buildx imagetools inspect "${FULL_IMAGE}:${VERSION}" --format '{{.Manifest.Digest}}')"
-docker buildx imagetools inspect "${FULL_IMAGE}@${INDEX_DIGEST}" --raw > "$BUILD_ROOT/manifest.json"
-for target_platform in ${PLATFORMS//,/ }; do
-  target_digest="$(node -e 'const fs=require("fs"); const [file,platform]=process.argv.slice(1); const [os,architecture]=platform.split("/"); const manifest=JSON.parse(fs.readFileSync(file)); const item=manifest.manifests.find(item=>item.platform.os===os&&item.platform.architecture===architecture);if(!item)process.exit(1);process.stdout.write(item.digest)' "$BUILD_ROOT/manifest.json" "$target_platform")"
-  remote_image="${FULL_IMAGE}@${target_digest}"
-  docker pull --platform "$target_platform" "$remote_image"
-  SMOKE_PLATFORM="$target_platform" EXPECTED_REVISION="$BUILD_COMMIT" EXPECTED_VERSION="$VERSION" bash "$ROOT_DIR/scripts/smoke-image.sh" "$remote_image"
-  SMOKE_PLATFORM="$target_platform" bash "$ROOT_DIR/scripts/verify-image-compatibility.sh" "$remote_image"
-done
-if [[ "${PUSH_LATEST}" == "1" ]]; then
-  docker buildx imagetools create --tag "${FULL_IMAGE}:latest" "${FULL_IMAGE}@${INDEX_DIGEST}"
-fi
-echo "镜像与源码验收完成: ${FULL_IMAGE}:${VERSION} ${INDEX_DIGEST} (${BUILD_COMMIT})"
+# 输出可续验的镜像索引摘要，回拉每个不可变架构镜像后再提升 latest。
+INDEX_DIGEST="$(node -p 'require(process.argv[1])["containerimage.digest"]' "$BUILD_ROOT/build-metadata.json")"
+echo "已上传 ${FULL_IMAGE}:${VERSION}；续验摘要 ${INDEX_DIGEST}"
+verify_published "$INDEX_DIGEST"

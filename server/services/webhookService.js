@@ -1,7 +1,3 @@
-const https = require('https');
-const http = require('http');
-const { URL } = require('url');
-
 /**
  * Webhook 推送服务
  * 支持：钉钉、飞书、企业微信、自定义 Webhook
@@ -212,18 +208,11 @@ const TEMPLATE_PRESETS = {
   }
 };
 
-// 本地日期格式化（避免 toISOString 的 UTC 偏移）
-function formatDateLocal(d) {
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
 // 平台预设配置
 const PLATFORM_PRESETS = {
   dingtalk: {
     name: '钉钉',
+    receiptKeys: ['errcode'],
     contentType: 'application/json',
     buildPayload: (title, content) => ({
       msgtype: 'markdown',
@@ -232,6 +221,7 @@ const PLATFORM_PRESETS = {
   },
   feishu: {
     name: '飞书',
+    receiptKeys: ['code', 'StatusCode'],
     contentType: 'application/json',
     buildPayload: (title, content) => ({
       msg_type: 'interactive',
@@ -243,6 +233,7 @@ const PLATFORM_PRESETS = {
   },
   wecom: {
     name: '企业微信',
+    receiptKeys: ['errcode'],
     contentType: 'application/json',
     buildPayload: (title, content) => ({
       msgtype: 'markdown',
@@ -260,7 +251,41 @@ const PLATFORM_PRESETS = {
   }
 };
 
-function createWebhookService(store) {
+const MAX_RECEIPT_BYTES = 64 * 1024;
+
+function platformPreset(platform) {
+  return Object.hasOwn(PLATFORM_PRESETS, platform) ? PLATFORM_PRESETS[platform] : PLATFORM_PRESETS.custom;
+}
+
+async function readReceipt(response) {
+  if (!response.body) return null;
+  const reader = response.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_RECEIPT_BYTES) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+    try { return JSON.parse(Buffer.concat(chunks, size).toString('utf8')); }
+    catch { return null; }
+  } finally { reader.releaseLock(); }
+}
+
+function getReceiptCode(receipt, keys) {
+  const codes = keys.filter(key => Object.hasOwn(receipt || {}, key)).map(key => receipt[key]);
+  const isCode = code => typeof code === 'number' && Number.isSafeInteger(code);
+  if (!codes.length || !codes.every(isCode)) return undefined;
+  return codes.find(code => code !== 0) ?? 0;
+}
+
+function createWebhookService({ timeoutMs = 10000 } = {}) {
   /**
    * 渲染模板：将 {{变量}} 和 {{#循环}} 替换为实际数据
    */
@@ -341,11 +366,10 @@ function createWebhookService(store) {
     const days = [];
     let totalCount = 0;
 
-    const endDateStr = String(endDate);
-    const d = new Date(String(startDate) + 'T00:00:00');
-    while (formatDateLocal(d) <= endDateStr) {
-      const dateStr = formatDateLocal(d);
-      const projects = scheduleData[dateStr] || [];
+    const dates = Object.keys(scheduleData).filter(date => date >= startDate && date <= endDate).sort();
+    for (const date of dates) {
+      const d = new Date(date + 'T00:00:00');
+      const projects = scheduleData[date];
       if (projects.length > 0) {
         totalCount += projects.length;
         days.push({
@@ -367,100 +391,89 @@ function createWebhookService(store) {
           }))
         });
       }
-      d.setDate(d.getDate() + 1);
     }
 
-    const start = new Date(startDate);
-    const end = new Date(endDate);
+    const start = new Date(startDate + 'T00:00:00');
+    const end = new Date(endDate + 'T00:00:00');
     const weekRange = `${start.getMonth() + 1}/${start.getDate()} - ${end.getMonth() + 1}/${end.getDate()}`;
 
     return { weekRange, totalCount, days };
   }
 
-  /**
-   * 发送 HTTP 请求
-   */
-  function sendRequest(url, payload, contentType) {
-    return new Promise((resolve, reject) => {
-      const parsedUrl = new URL(url);
-      const isHttps = parsedUrl.protocol === 'https:';
-      const transport = isHttps ? https : http;
-      const body = JSON.stringify(payload);
+  async function sendRequest(url, payload, preset) {
+    let target;
+    try { target = new URL(url); } catch {}
+    if (!target || !['https:', 'http:'].includes(target.protocol) || target.username || target.password) {
+      return { success: false, statusCode: null, message: 'Webhook 地址无效，请检查配置' };
+    }
 
-      const options = {
-        hostname: parsedUrl.hostname,
-        port: parsedUrl.port || (isHttps ? 443 : 80),
-        path: parsedUrl.pathname + parsedUrl.search,
+    const signal = globalThis.AbortSignal.timeout(timeoutMs);
+    try {
+      const response = await fetch(target, {
         method: 'POST',
-        headers: {
-          'Content-Type': contentType || 'application/json',
-          'Content-Length': Buffer.byteLength(body)
-        },
-        timeout: 10000
-      };
-
-      const req = transport.request(options, (res) => {
-        let data = '';
-        res.on('data', (chunk) => { data += chunk; });
-        res.on('end', () => {
-          if (res.statusCode >= 200 && res.statusCode < 300) {
-            resolve({ success: true, statusCode: res.statusCode, body: data });
-          } else {
-            resolve({ success: false, statusCode: res.statusCode, body: data });
-          }
-        });
+        headers: { 'Content-Type': preset.contentType },
+        body: JSON.stringify(payload),
+        redirect: 'manual',
+        signal
       });
-
-      req.on('error', (err) => {
-        reject(new Error(`请求失败: ${err.message}`));
-      });
-
-      req.on('timeout', () => {
-        req.destroy();
-        reject(new Error('请求超时（10秒）'));
-      });
-
-      req.write(body);
-      req.end();
-    });
+      const statusCode = response.status;
+      if (!response.ok) {
+        await response.body?.cancel();
+        return { success: false, statusCode, message: `Webhook 请求失败（HTTP ${statusCode}）` };
+      }
+      if (!preset.receiptKeys) {
+        await response.body?.cancel();
+        return { success: true, statusCode };
+      }
+      const receipt = await readReceipt(response);
+      const providerCode = getReceiptCode(receipt, preset.receiptKeys);
+      if (providerCode === 0) return { success: true, statusCode };
+      const message = providerCode === undefined
+        ? `${preset.name}未返回有效的推送回执`
+        : `${preset.name}拒绝接收（平台错误码 ${providerCode}）`;
+      return { success: false, statusCode, providerCode, message };
+    } catch {
+      const message = signal.aborted ? 'Webhook 等待响应超时' : 'Webhook 连接中断或不可达，请检查配置与网络';
+      return { success: false, statusCode: null, message };
+    }
   }
 
   /**
    * 测试 webhook 连通性
    */
   async function testWebhook(webhookUrl, platform) {
-    const preset = PLATFORM_PRESETS[platform] || PLATFORM_PRESETS.custom;
+    const preset = platformPreset(platform);
     const payload = preset.buildPayload(
       '🔗 Webhook 连通性测试',
       '这是一条来自罐头场通告排期系统的测试消息。\n\n如果你看到了这条消息，说明 Webhook 配置成功！✅'
     );
-    return sendRequest(webhookUrl, payload, preset.contentType);
+    return sendRequest(webhookUrl, payload, preset);
   }
 
   /**
    * 推送日通告
    */
   async function pushDailyNotice(webhookUrl, platform, dateStr, projects, template) {
-    const preset = PLATFORM_PRESETS[platform] || PLATFORM_PRESETS.custom;
+    const preset = platformPreset(platform);
     const data = formatDailyNotice(dateStr, projects);
     const tpl = template || DEFAULT_DAILY_TEMPLATE;
     const content = renderTemplate(tpl, data);
     const title = `${data.date} 通告单`;
     const payload = preset.buildPayload(title, content);
-    return sendRequest(webhookUrl, payload, preset.contentType);
+    return sendRequest(webhookUrl, payload, preset);
   }
 
   /**
    * 推送周通告
    */
   async function pushWeeklyNotice(webhookUrl, platform, startDate, endDate, scheduleData, template) {
-    const preset = PLATFORM_PRESETS[platform] || PLATFORM_PRESETS.custom;
+    const preset = platformPreset(platform);
     const data = formatWeeklyNotice(startDate, endDate, scheduleData);
     const tpl = template || DEFAULT_WEEKLY_TEMPLATE;
     const content = renderTemplate(tpl, data);
     const title = `${data.weekRange} 周通告`;
     const payload = preset.buildPayload(title, content);
-    return sendRequest(webhookUrl, payload, preset.contentType);
+    return sendRequest(webhookUrl, payload, preset);
   }
 
   return {

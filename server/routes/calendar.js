@@ -6,6 +6,8 @@
 const express = require('express');
 const logger = require('../logger');
 const { getTimeWindow } = require('../../shared/workflow.mjs');
+const { getProjectPeople } = require('../../shared/personnel.mjs');
+const { isValidDateString } = require('../utils/normalize');
 
 function createCalendarRouter({ store }) {
   const router = express.Router();
@@ -15,7 +17,10 @@ function createCalendarRouter({ store }) {
       const { start, end, weeks } = req.query;
       let startDate, endDate;
 
-      if (start && end) {
+      if (start !== undefined || end !== undefined) {
+        if (!isValidDateString(start) || !isValidDateString(end) || end < start) {
+          return res.status(400).json({ message: '请提供有效且按顺序排列的日历起止日期' });
+        }
         startDate = start;
         endDate = end;
       } else {
@@ -27,15 +32,8 @@ function createCalendarRouter({ store }) {
         endDate = formatDate(futureDate);
       }
 
-      const allSchedules = store.readSchedules() || [];
-      // 按日期范围过滤
-      const schedules = {};
-      allSchedules.forEach(item => {
-        if (item.date >= startDate && item.date <= endDate) {
-          schedules[item.date] = { projects: item.projects };
-        }
-      });
-      const icalContent = generateICal(schedules, startDate, endDate);
+      const schedules = store.readSchedules({ startDate, endDate });
+      const icalContent = generateICal(schedules, store.readSettings());
 
       res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
       res.setHeader('Content-Disposition', 'attachment; filename="scheduling-tool.ics"');
@@ -53,7 +51,8 @@ function createCalendarRouter({ store }) {
 /**
  * 生成 iCal 格式内容
  */
-function generateICal(schedules, startDate, endDate) {
+function generateICal(schedules, settings) {
+  const timestamp = new Date().toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -64,17 +63,13 @@ function generateICal(schedules, startDate, endDate) {
     'X-WR-TIMEZONE:Asia/Shanghai'
   ];
 
-  Object.entries(schedules).forEach(([date, dayData]) => {
-    if (!dayData || !dayData.projects) return;
-
-    dayData.projects.forEach((proj, idx) => {
+  for (const { date, projects } of schedules) {
+    projects.forEach((proj, idx) => {
       const rawTime = typeof proj.startTime === 'string' && /^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(proj.startTime) ? proj.startTime : '09:00';
       const startTime = rawTime.padStart(5, '0');
       const dtStart = `${date.replace(/-/g, '')}T${startTime.replace(':', '')}00`;
 
-      // 结束时间 = 开始时间 + 2小时
-      const [h, m] = startTime.split(':').map(Number);
-      const endH = String((h + 2) % 24).padStart(2, '0');
+      // 优先使用项目结束时间，缺省时延续两小时默认值。
       const endInstant = getTimeWindow(date, proj)?.end || Date.parse(`${date}T${startTime}:00Z`) + 7200000;
       const dtEnd = new Date(endInstant).toISOString().replace(/[-:]/g, '').slice(0, 15);
 
@@ -85,18 +80,15 @@ function generateICal(schedules, startDate, endDate) {
         '已完成': 'CONFIRMED',
         '取消': 'CANCELLED'
       };
-      const icalStatus = statusMap[proj.status] || 'TENTATIVE';
+      const icalStatus = Object.hasOwn(statusMap, proj.status) ? statusMap[proj.status] : 'TENTATIVE';
 
-      // 人员描述
-      const persons = [];
-      if (proj.director) persons.push(`导演：${proj.director}`);
-      if (proj.photographer) persons.push(`摄影：${proj.photographer}`);
-      if (proj.production) persons.push(`制片：${proj.production}`);
-      if (proj.rd) persons.push(`研发：${proj.rd}`);
-      if (proj.operational) persons.push(`运营：${proj.operational}`);
-      if (proj.audio) persons.push(`录音：${proj.audio}`);
-      if (proj.business) persons.push(`商务：${proj.business}`);
-      persons.push(`状态：${proj.status || '待确认'}`);
+      const people = new Map();
+      for (const { roleKey, roleLabel, name } of getProjectPeople(proj, settings)) {
+        if (!people.has(roleKey)) people.set(roleKey, { label: roleLabel, names: [] });
+        people.get(roleKey).names.push(name);
+      }
+      const description = [...people.values()].map(({ label, names }) => `${label}：${names.join('、')}`);
+      description.push(`状态：${proj.status || '待确认'}`);
 
       const uid = `${proj.id || `schedule_${date}_${sanitizeUid(proj.name)}_${idx}`}@scheduling-tool`;
 
@@ -105,16 +97,35 @@ function generateICal(schedules, startDate, endDate) {
       lines.push(`DTEND:${dtEnd}`);
       lines.push(`SUMMARY:${escapeICal(proj.name)}（${escapeICal(proj.type || '-')}）`);
       if (proj.location) lines.push(`LOCATION:${escapeICal(proj.location)}`);
-      lines.push(`DESCRIPTION:${escapeICal(persons.join('\\n'))}`);
+      lines.push(`DESCRIPTION:${escapeICal(description.join('\n'))}`);
       lines.push(`STATUS:${icalStatus}`);
-      lines.push(`UID:${uid}`);
-      lines.push(`LAST-MODIFIED:${new Date().toISOString().replace(/[-:]/g, '').split('.')[0]}Z`);
+      lines.push(`UID:${escapeICal(uid)}`);
+      lines.push(`DTSTAMP:${timestamp}`);
       lines.push('END:VEVENT');
     });
-  });
+  }
 
   lines.push('END:VCALENDAR');
-  return lines.join('\r\n');
+  return lines.map(foldLine).join('\r\n') + '\r\n';
+}
+
+function foldLine(line) {
+  if (Buffer.byteLength(line) <= 75) return line;
+  const parts = [];
+  let part = '';
+  let bytes = 0;
+  for (const character of line) {
+    const length = Buffer.byteLength(character);
+    if (bytes + length > 75) {
+      parts.push(part);
+      part = ' ';
+      bytes = 1;
+    }
+    part += character;
+    bytes += length;
+  }
+  parts.push(part);
+  return parts.join('\r\n');
 }
 
 // ── 工具函数 ──
@@ -131,7 +142,7 @@ function escapeICal(str) {
     .replace(/\\/g, '\\\\')
     .replace(/;/g, '\\;')
     .replace(/,/g, '\\,')
-    .replace(/\n/g, '\\n');
+    .replace(/\r\n|[\r\n]/g, '\\n');
 }
 
 function sanitizeUid(str) {

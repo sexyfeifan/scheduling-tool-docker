@@ -1,372 +1,65 @@
-# 罐头场通告排期 - Docker部署指南
+# 罐头场通告排期 Docker 部署指南
 
-## 简介
+应用使用 SQLite。把排期数据库和备份分别挂载到宿主机目录，升级容器时保留原路径。发布镜像支持 AMD64 和 ARM64，需要 Docker Engine 及 Docker Compose v2。使用仓库随已发布版本提供的 [Compose 配置](docker-compose.yml)。
 
-这是一个简化的单用户共享版本，所有用户看到相同的数据，并且支持实时同步。本指南将帮助您在NAS或其他支持Docker的设备上部署此应用。
+## 全新部署
 
-## 系统要求
+1. 创建专用目录，放入已发布版本的 `docker-compose.yml` 和 `.env.example`。确认 Compose 内的镜像是已发布的版本号。
+2. 在该目录创建 `data`、`backups`。将 `.env.example` 复制为 `.env`，填入独立的管理员密码（至少 12 字符），并限制文件权限。
+3. 检查配置并启动。以下命令假定当前目录是本次部署专用目录。
 
-- Docker Engine 18.06.0+
-- Docker Compose 1.22.0+
-- 至少2GB可用磁盘空间
-- 1GB RAM
-
-## 部署方式
-
-### 方式一：使用预构建镜像（推荐）
-
-1. **创建项目目录**
    ```bash
-   mkdir scheduling-tool
-   cd scheduling-tool
+   mkdir -p data backups
+   cp -n .env.example .env
+   chmod 600 .env
+   # 编辑 .env，替换 BACKUP_PASSWORD 示例值后再执行以下命令。
+   docker compose config --quiet
+   docker compose pull
+   docker compose up -d --wait
+   curl --fail --silent --show-error http://127.0.0.1:3000/api/ready
    ```
 
-2. **创建docker-compose.yml文件**
-   ```yaml
-   version: '3.8'
-   
-   services:
-     scheduling-tool:
-       image: node:18-alpine
-       container_name: scheduling-tool
-       ports:
-         - "3000:3000"
-       volumes:
-         - ./server:/app
-         - ./client:/client
-         - scheduling-data:/app/data
-       working_dir: /app
-       command: >
-         sh -c "
-           apk add --no-cache bash &&
-           npm install --only=production &&
-           node server.js
-         "
-       restart: unless-stopped
-   
-   volumes:
-     scheduling-data:
-   ```
+4. 从浏览器打开 `http://localhost:3000` 或你的 HTTPS 反向代理入口。在「管理员设置 → 备份与恢复」创建一份完整备份并查看预览。
 
-3. **下载应用代码**
-   - 从GitHub或提供的压缩包中提取server和client目录
-   - 将它们放在scheduling-tool目录中
+`WORKSPACE_PASSWORD` 用于可选的工作区登录，`BACKUP_PASSWORD` 用于管理备份和设置。只读分享使用「管理员设置 → 访问控制」里的分享路径和可选令牌。公网访问时使用 HTTPS，并核对工作区和分享链接可见范围是否符合预期。
 
-4. **启动服务**
-   ```bash
-   docker-compose up -d
-   ```
+启用备份副本时，在 Compose 中额外挂载独立存储，例如 `/mnt/separate-storage/schedule-backups:/app/backup-replica`，然后设置 `BACKUP_REPLICA_DIR=/app/backup-replica`。确认容器确实可以写入该存储，并在备份诊断中查看副本结果。`BACKUP_VERIFY_AFTER_CREATE=1` 会在每次备份后使用临时库试恢复一次。
 
-### 方式二：自己构建Docker镜像
+## 飞牛 OS 和其他 NAS
 
-1. **准备文件结构**
-   ```
-   scheduling-tool/
-   ├── Dockerfile
-   ├── docker-compose.yml
-   ├── .dockerignore
-   ├── server/
-   │   ├── server.js
-   │   ├── package.json
-   │   └── package-lock.json
-   └── client/
-       ├── index.html
-       ├── css/
-       └── js/
-   ```
+在飞牛「Docker → Compose」中创建或打开项目，使用同一份 Compose 配置。需保留以下项目设置。
 
-2. **创建Dockerfile**
-   ```dockerfile
-   FROM node:18-alpine
-   
-   # 安装bash
-   RUN apk add --no-cache bash
-   
-   # 设置工作目录
-   WORKDIR /app
-   
-   # 复制package.json和package-lock.json（如果存在）
-   COPY server/package*.json ./
-   
-   # 安装依赖
-   RUN npm ci --only=production
-   
-   # 复制应用代码
-   COPY server/ ./
-   
-   # 复制前端静态文件
-   COPY client/ /client/
-   
-   # 创建数据目录
-   RUN mkdir -p data
-   
-   # 暴露端口
-   EXPOSE 3000
-   
-   # 启动应用
-   CMD ["node", "server.js"]
-   ```
+| 设置 | 新部署 | 已有飞牛安装 |
+|---|---|---|
+| 端口 | 默认 `3000:3000` | 使用原映射，例如 `13000:3000` |
+| 运行用户 | `"0:0"` | 使用已有配置，兼容旧版创建的目录 |
+| 数据挂载 | `./data:/app/data` | 保留实际包含原 `app.db` 的宿主目录 |
+| 备份挂载 | `./backups:/app/backups` | 保留实际包含原备份的宿主目录 |
+| 密码与代理 | 按新部署配置 | 保留已有环境值、域名和代理设置 |
 
-3. **创建docker-compose.yml**
-   ```yaml
-   version: '3.8'
-   
-   services:
-     scheduling-tool:
-       build: .
-       ports:
-         - "3000:3000"
-       volumes:
-         - scheduling-data:/app/data
-       restart: unless-stopped
-   
-   volumes:
-     scheduling-data:
-   ```
+NAS 界面的相对路径以其 Compose 项目目录为基准。改端口后从宿主机验证时使用映射后的端口，例如 `http://127.0.0.1:13000/api/ready`。通过反向代理访问时用实际 HTTPS 域名。Synology Container Manager 和 QNAP Container Station 同样可以使用 Compose 项目；路径按各自宿主机调整。
 
-4. **构建并启动**
-   ```bash
-   docker-compose up -d --build
-   ```
+## 升级和回退
 
-## NAS设备特定部署指南
+1. 记下旧镜像的准确版本、Compose 文件、端口和数据路径。用管理员备份下载完整 JSON，在独立目录或独立测试实例做预检及恢复演练。
+2. 拉取目标版本后安排短暂停服。在写入已停止时复制完整的原数据目录和配置（包括 SQLite 辅助文件和 `.env`），把副本留在独立位置。可以用平台提供的 SQLite 一致性备份替代停服复制。运行中的单个 `app.db` 文件不能作为完整物理副本。
+3. 将 Compose 的镜像标签改为要升级的版本，保留原挂载。执行 `docker compose up -d --wait` 重建容器；飞牛界面可在已停止的项目中更新镜像版本后重新构建。启动发现已有 SQLite 需要迁移时会先生成物理恢复点。
+4. 核对公开版本和就绪状态，在管理员备份预览中对照升级前后原项目、日期、模板和历史。重新打开一张带旧人员、投放渠道、制作节点的卡进行只读核对。
+5. 如需回退，先停止新版，保留新版数据副本及停服前的新写入。用旧镜像和升级前的完整物理副本在隔离项目启动并核对，再切回服务。避免拿已经迁移的库直接启动旧镜像。
 
-### Synology NAS
+## 从旧备份恢复
 
-1. **通过Docker GUI部署**
-   - 打开 DSM > Docker
-   - 点击"注册表"，搜索并下载`node:18-alpine`
-   - 进入"映像"，启动容器向导
-   - 设置容器名称：`scheduling-tool`
-   - 设置端口映射：本地端口3000 → 容器端口3000
-   - 设置卷映射：
-     - 添加文件夹：选择项目文件夹 → 挂载路径`/app`
-     - 添加卷：`scheduling-data` → 挂载路径`/app/data`
-   - 设置环境变量（可选）：
-     - `PORT=3000`
-   - 完成设置并启动容器
+上线前先在独立 Compose 项目、独立端口和空数据目录恢复。将网页导出的 JSON 在「管理员设置 → 备份与恢复」上传预检，或选择服务器已有归档。核对日期、项目、模板、历史、校验结果和兼容警告，再确认恢复。恢复操作会为目标先保存恢复前快照。旧备份未收录的历史或私密设置会在预检中提示，恢复时可沿用目标现有对应内容。
 
-2. **通过命令行部署**
-   ```bash
-   # SSH登录到Synology NAS
-   ssh admin@your-nas-ip
-   
-   # 创建项目目录
-   mkdir -p /volume1/docker/scheduling-tool/{server,client}
-   
-   # 将项目文件上传到对应目录
-   # 然后执行以下命令：
-   docker run -d \
-     --name scheduling-tool \
-     -p 3000:3000 \
-     -v /volume1/docker/scheduling-tool/server:/app \
-     -v /volume1/docker/scheduling-tool/client:/client \
-     -v scheduling-data:/app/data \
-     --restart unless-stopped \
-     node:18-alpine \
-     sh -c "cd /app && npm install --only=production && node server.js"
-   ```
+线上确认恢复前，先暂停业务写入。恢复后重新导出一次完整备份，比较业务字段和原有记录。若 Docker 默认端口冲突，隔离项目除了新端口也需改用不同容器名，避免与线上容器同名。
 
-### QNAP NAS
+## 自行构建与诊断
 
-1. **通过Container Station部署**
-   - 打开 Container Station
-   - 点击"创建" > "从映像创建"
-   - 搜索并选择`node:18-alpine`
-   - 设置容器名称：`scheduling-tool`
-   - 设置网络：桥接模式，端口转发 3000:3000
-   - 设置共享文件夹映射
-   - 设置数据卷
-   - 完成创建并向容器中添加启动命令
-
-2. **通过命令行部署**
-   ```bash
-   # SSH登录到QNAP NAS
-   ssh admin@your-nas-ip
-   
-   # 创建项目目录
-   mkdir -p /share/Container/scheduling-tool/{server,client}
-   
-   # 上传项目文件后执行：
-   docker run -d \
-     --name scheduling-tool \
-     -p 3000:3000 \
-     -v /share/Container/scheduling-tool/server:/app \
-     -v /share/Container/scheduling-tool/client:/client \
-     -v scheduling-data:/app/data \
-     --restart unless-stopped \
-     node:18-alpine \
-     sh -c "cd /app && npm install --only=production && node server.js"
-   ```
-
-## 数据管理
-
-### 数据备份
+用完整仓库（包含 `server`、`client`、`shared`、版本文件和 Dockerfile）在开发卷构建和验证。
 
 ```bash
-# 备份到本地文件
-docker run --rm \
-  -v scheduling-data:/data \
-  -v $(pwd):/backup \
-  alpine tar czf /backup/scheduling-data-backup.tar.gz -C /data .
+docker compose -f docker-compose.dev.yml up -d --build --wait
+curl --fail --silent --show-error http://127.0.0.1:3103/api/ready
 ```
 
-### 数据恢复
-
-```bash
-# 从备份文件恢复
-docker run --rm \
-  -v scheduling-data:/data \
-  -v $(pwd):/backup \
-  alpine tar xzf /backup/scheduling-data-backup.tar.gz -C /data
-```
-
-### 手动数据访问
-
-数据存储在Docker卷`scheduling-data`中，可以通过以下方式访问：
-
-```bash
-# 创建一个临时容器来访问数据
-docker run -it --rm -v scheduling-data:/data alpine sh
-```
-
-## 日常维护
-
-### 查看日志
-
-```bash
-docker-compose logs -f
-```
-
-或
-
-```bash
-docker logs -f scheduling-tool
-```
-
-### 重启服务
-
-```bash
-docker-compose restart
-```
-
-或
-
-```bash
-docker restart scheduling-tool
-```
-
-### 停止服务
-
-```bash
-docker-compose down
-```
-
-或
-
-```bash
-docker stop scheduling-tool
-```
-
-### 删除服务和数据
-
-```bash
-# 停止并删除容器
-docker-compose down -v
-
-# 或者分别执行
-docker stop scheduling-tool
-docker rm scheduling-tool
-docker volume rm scheduling-data
-```
-
-## 故障排除
-
-### 常见问题
-
-1. **端口冲突**
-   - 错误信息：`port is already allocated`
-   - 解决方案：更改端口映射，例如`3001:3000`
-
-2. **权限问题**
-   - 错误信息：`permission denied`
-   - 解决方案：确保Docker有访问项目目录的权限
-
-3. **数据卷问题**
-   - 错误信息：`no such file or directory`
-   - 解决方案：检查文件路径是否正确
-
-### 日志分析
-
-```bash
-# 查看最近的日志
-docker-compose logs --tail 50
-
-# 查看特定服务的日志
-docker logs scheduling-tool --tail 50
-
-# 实时跟踪日志
-docker-compose logs -f
-```
-
-## 性能优化
-
-### 资源限制
-
-在docker-compose.yml中添加资源限制：
-
-```yaml
-services:
-  scheduling-tool:
-    # ... 其他配置
-    deploy:
-      resources:
-        limits:
-          memory: 512M
-          cpus: '0.5'
-```
-
-### 自动重启策略
-
-```yaml
-services:
-  scheduling-tool:
-    # ... 其他配置
-    restart: unless-stopped  # 默认已设置
-```
-
-## 安全建议
-
-1. **定期更新**
-   - 定期重建镜像以获取最新的安全补丁
-   ```bash
-   docker-compose build --no-cache
-   docker-compose up -d
-   ```
-
-2. **网络安全**
-   - 考虑使用反向代理（如nginx）添加SSL支持
-   - 限制对3000端口的访问
-
-3. **数据保护**
-   - 定期备份数据卷
-   - 使用强密码保护NAS访问
-
-## 访问应用
-
-部署完成后，在浏览器中访问：
-- `http://your-server-ip:3000` （从网络中任何地方访问）
-- `http://localhost:3000` （如果在同一设备上访问）
-
-## 技术支持
-
-如遇到问题，请检查：
-1. Docker服务是否正在运行
-2. 端口是否被其他应用占用
-3. 文件权限是否正确
-4. 磁盘空间是否充足
-
-对于更复杂的问题，请提供：
-- 错误日志
-- 系统环境信息
-- 部署步骤
+就绪失败时用 `docker compose ps`、`docker compose logs --tail 80` 查启动状态。权限错误先核对实际挂载和容器用户；出现空排期先核对是否误挂了全新的 `data` 目录。备份、副本、恢复演练和数据库检查详见管理员诊断。

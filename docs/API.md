@@ -656,7 +656,13 @@ v3.86 移动请求可在 `params.expectedSourceDate` 提供操作时所在日期
 
 ---
 
+## 日历订阅
+
+`GET /api/calendar` 返回 iCalendar 文本。可以用 `weeks=4` 指定从当天开始的周数，或同时传入 `start`、`end`（`YYYY-MM-DD`，含首尾）。项目 UID、原有墙上时间及跨午夜的结束日期保持兼容，描述通过统一岗位定义包含自定义岗位和出镜人员。文本换行、分隔符和 UTF-8 折行遵循 [RFC 5545](https://www.rfc-editor.org/rfc/rfc5545.html)。
+
 ## Webhook
+
+钉钉、飞书和企业微信需要同时收到成功 HTTP 状态及成功业务回执。自定义接收端使用 HTTP 2xx 作为成功判据。平台拒收、无有效回执、HTTP 失败和超时均返回 502。回复包含可用的 `statusCode`、`providerCode`，正文和私密地址不随错误透出。
 
 ### POST /api/webhook/test
 
@@ -664,7 +670,7 @@ v3.86 移动请求可在 `params.expectedSourceDate` 提供操作时所在日期
 
 **响应：**
 ```json
-{ "message": "测试推送已发送" }
+{ "message": "测试成功，Webhook 连通正常", "statusCode": 200 }
 ```
 
 ### POST /api/webhook/push/daily
@@ -678,7 +684,7 @@ v3.86 移动请求可在 `params.expectedSourceDate` 提供操作时所在日期
 
 **响应：**
 ```json
-{ "message": "日通告已推送" }
+{ "message": "日通告推送成功", "statusCode": 200 }
 ```
 
 ### POST /api/webhook/push/weekly
@@ -695,7 +701,7 @@ v3.86 移动请求可在 `params.expectedSourceDate` 提供操作时所在日期
 
 **响应：**
 ```json
-{ "message": "周通告已推送" }
+{ "message": "周通告推送成功", "statusCode": 200 }
 ```
 
 ### GET /api/webhook/templates

@@ -1,9 +1,18 @@
 const express = require('express');
 const { createWebhookService } = require('../services/webhookService');
+const { isValidDateString } = require('../utils/normalize');
 
 function createWebhookRouter({ requireAdminPassword, store }) {
   const router = express.Router();
-  const webhookService = createWebhookService(store);
+  const webhookService = createWebhookService();
+  function respond(res, result, message) {
+    if (result.success) return res.json({ message, statusCode: result.statusCode });
+    return res.status(502).json({
+      message: result.message,
+      statusCode: result.statusCode,
+      providerCode: result.providerCode
+    });
+  }
 
   // 测试 webhook 连通性
   router.post('/test', requireAdminPassword, async (req, res) => {
@@ -14,13 +23,9 @@ function createWebhookRouter({ requireAdminPassword, store }) {
         return res.status(400).json({ message: 'Webhook 未启用或未配置 URL' });
       }
       const result = await webhookService.testWebhook(webhook.url, webhook.platform);
-      if (result.success) {
-        res.json({ message: '测试成功，Webhook 连通正常', statusCode: result.statusCode });
-      } else {
-        res.status(502).json({ message: `测试失败，状态码: ${result.statusCode}`, body: result.body });
-      }
-    } catch (err) {
-      res.status(502).json({ message: err.message });
+      respond(res, result, '测试成功，Webhook 连通正常');
+    } catch {
+      res.status(502).json({ message: '无法完成 Webhook 推送，请检查配置' });
     }
   });
 
@@ -34,12 +39,11 @@ function createWebhookRouter({ requireAdminPassword, store }) {
       }
 
       const { date } = req.body || {};
-      if (!date) {
-        return res.status(400).json({ message: '请指定推送日期' });
+      if (!isValidDateString(date)) {
+        return res.status(400).json({ message: '请指定有效的推送日期' });
       }
 
-      const schedules = store.readSchedules();
-      const daySchedule = schedules.find(s => s.date === date);
+      const daySchedule = store.readScheduleByDate(date);
       if (!daySchedule || !daySchedule.projects || daySchedule.projects.length === 0) {
         return res.status(404).json({ message: `${date} 没有排期项目` });
       }
@@ -47,13 +51,9 @@ function createWebhookRouter({ requireAdminPassword, store }) {
       const result = await webhookService.pushDailyNotice(
         webhook.url, webhook.platform, date, daySchedule.projects, webhook.dailyTemplate
       );
-      if (result.success) {
-        res.json({ message: '日通告推送成功' });
-      } else {
-        res.status(502).json({ message: `推送失败，状态码: ${result.statusCode}` });
-      }
-    } catch (err) {
-      res.status(502).json({ message: err.message });
+      respond(res, result, '日通告推送成功');
+    } catch {
+      res.status(502).json({ message: '无法完成 Webhook 推送，请检查配置' });
     }
   });
 
@@ -67,24 +67,20 @@ function createWebhookRouter({ requireAdminPassword, store }) {
       }
 
       const { startDate, endDate } = req.body || {};
-      if (!startDate || !endDate) {
-        return res.status(400).json({ message: '请指定推送的起止日期' });
+      if (!isValidDateString(startDate) || !isValidDateString(endDate) || endDate < startDate) {
+        return res.status(400).json({ message: '请指定有效且按顺序排列的推送起止日期' });
       }
 
-      const schedules = store.readSchedules();
+      const schedules = store.readSchedules({ startDate, endDate });
       const scheduleMap = {};
       schedules.forEach(s => { scheduleMap[s.date] = s.projects; });
 
       const result = await webhookService.pushWeeklyNotice(
         webhook.url, webhook.platform, startDate, endDate, scheduleMap, webhook.weeklyTemplate
       );
-      if (result.success) {
-        res.json({ message: '周通告推送成功' });
-      } else {
-        res.status(502).json({ message: `推送失败，状态码: ${result.statusCode}` });
-      }
-    } catch (err) {
-      res.status(502).json({ message: err.message });
+      respond(res, result, '周通告推送成功');
+    } catch {
+      res.status(502).json({ message: '无法完成 Webhook 推送，请检查配置' });
     }
   });
 

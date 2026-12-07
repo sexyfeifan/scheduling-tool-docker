@@ -74,6 +74,9 @@ function createApp(options = {}) {
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
+        // Safari upgrades loopback HTTP assets and breaks direct Compose access
+        // when TLS is terminated by an optional reverse proxy.
+        upgradeInsecureRequests: null,
         scriptSrc: ["'self'", "'unsafe-inline'"],
         scriptSrcAttr: ["'unsafe-inline'"],
         styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://fonts.loli.net"],
