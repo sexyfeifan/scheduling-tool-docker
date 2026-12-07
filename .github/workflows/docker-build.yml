@@ -32,7 +32,9 @@ jobs:
           REQUESTED_VERSION: ${{ inputs.version }}
         run: node -e "if(process.env.REQUESTED_VERSION!==require('./version.json').productVersion)throw Error('Requested release version does not match checked-out source')"
       - run: bash scripts/release-check.sh
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps chromium webkit
         working-directory: server
       - run: npm run test:browser
         working-directory: server
+        env:
+          SCHEDULING_WEBKIT: "1"

@@ -56,9 +56,11 @@ jobs:
 
       - name: Install browser test runtime
         working-directory: server
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium webkit
       - name: Run desktop and mobile browser regression
         working-directory: server
+        env:
+          SCHEDULING_WEBKIT: "1"
         run: npm run test:browser
 
       - name: Verify historical databases and backup roundtrips

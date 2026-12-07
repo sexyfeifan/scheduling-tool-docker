@@ -1,6 +1,6 @@
 {
   "name": "server",
-  "version": "3.88.0",
+  "version": "3.89.0",
   "description": "罐头场通告排期Web版后端服务",
   "main": "server.js",
   "scripts": {
