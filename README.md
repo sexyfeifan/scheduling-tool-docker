@@ -1,6 +1,6 @@
 # 罐头场通告排期 — Docker 版本
 
-> 当前源码：**v3.89**（本地开发，未发布镜像）| 已发布镜像：`sexyfeifan/scheduling-tool:3.88`
+> 当前版本：**v3.89** | 已发布镜像：`sexyfeifan/scheduling-tool:3.89`
 
 拍摄通告、人员调度和制作进度的 Docker 工作区，适合制片团队在 NAS 或服务器上共享排期。
 
@@ -12,8 +12,8 @@
 
 | 版本 | 来源 | 使用方式 |
 | --- | --- | --- |
-| 源码 **v3.88** | `main`，注解标签 `v3.88` | 使用 `docker-compose.dev.yml` 隔离验收。 |
-| 公开 Docker 镜像 **3.88** | `sexyfeifan/scheduling-tool:3.88`，Linux amd64 / arm64 | 双架构已回拉验证；`latest` 指向同一摘要。 |
+| 源码 **v3.89** | `main`，注解标签 `v3.89` | 使用 `docker-compose.dev.yml` 隔离验收。 |
+| 公开 Docker 镜像 **3.89** | `sexyfeifan/scheduling-tool:3.89`，Linux amd64 / arm64 | 双架构已回拉验证；`latest` 指向同一摘要。 |
 
 本次升级与兼容性验收见 [v3.85 发布报告](docs/RELEASE-v3.85.md)。源码和默认部署版本见 [version.json](version.json)。功能列表包含当前源码能力，新增功能和本地验收见 [CHANGELOG.md](CHANGELOG.md)，公开镜像见 [Docker Hub](https://hub.docker.com/r/sexyfeifan/scheduling-tool/tags)。
 
@@ -121,7 +121,7 @@ mkdir -p scheduling-tool && cd scheduling-tool
 cat > docker-compose.yml << 'EOF'
 services:
   scheduling-tool:
-    image: sexyfeifan/scheduling-tool:3.88
+    image: sexyfeifan/scheduling-tool:3.89
     container_name: scheduling-tool
     user: "0:0"
     ports:
@@ -152,7 +152,7 @@ cat > .env << 'EOF'
 BACKUP_PASSWORD=replace-with-a-strong-admin-password
 EOF
 
-# 启动已发布的 v3.88 镜像
+# 启动已发布的 v3.89 镜像
 docker compose up -d
 
 # 访问 http://localhost:3000
@@ -192,10 +192,10 @@ services:
 
 将宿主路径换成实际可写目录，优先使用独立存储。运行 `docker compose -f docker-compose.yml -f compose.replica.yml up -d` 应用配置。用于开发 Compose 时，将挂载文件中的服务名换为 `scheduling-tool-dev`。NAS 自建 Compose 可将变量与挂载添加到原服务，沿用现有端口和数据目录。
 
-### 更新到已发布的 3.88
+### 更新到已发布的 3.89
 
-v3.88 已上传 Docker Hub，`3.88` 与 `latest` 标签指向同一多架构镜像。
-将 Compose 中的镜像标签设为 `3.88` 后执行以下操作；升级前请另存完整数据备份，保留原有 `data/`、`backups/` 挂载和管理员密码。
+v3.89 已上传 Docker Hub，`3.89` 与 `latest` 标签指向同一多架构镜像。
+将 Compose 中的镜像标签设为 `3.89` 后执行以下操作；升级前请另存完整数据备份，保留原有 `data/`、`backups/` 挂载和管理员密码。
 
 ```bash
 docker compose pull && docker compose up -d
@@ -208,7 +208,7 @@ docker compose pull && docker compose up -d
 docker compose -f docker-compose.dev.yml up -d --build
 
 # 只有明确批准发布时执行；版本须与 version.json 一致，运行质量门禁
-DOCKERHUB_NAMESPACE=sexyfeifan VERSION=3.88 bash scripts/docker-build-push.sh
+DOCKERHUB_NAMESPACE=sexyfeifan VERSION=3.89 bash scripts/docker-build-push.sh
 ```
 
 部署、API 和兼容性说明见 [部署指南](DEPLOYMENT_GUIDE.md)、[API 文档](docs/API.md)和[版本策略](VERSIONING.md)。数据结构版本为 3，备份格式为 2，更新前先备份现有数据。
@@ -262,7 +262,7 @@ DOCKERHUB_NAMESPACE=sexyfeifan VERSION=3.88 bash scripts/docker-build-push.sh
 node scripts/verify-backups.mjs /path/to/backup.json
 node scripts/verify-database-upgrade.mjs /path/to/app.db
 # 镜像验收可选：以只读方式挂载实际旧备份，全部恢复到临时数据库
-LEGACY_BACKUP_DIR=/path/to/old/backups SMOKE_PLATFORM=linux/arm64 bash scripts/verify-image-compatibility.sh sexyfeifan/scheduling-tool:3.88
+LEGACY_BACKUP_DIR=/path/to/old/backups SMOKE_PLATFORM=linux/arm64 bash scripts/verify-image-compatibility.sh sexyfeifan/scheduling-tool:3.89
 ```
 
 发布门禁会检查版本一致性、前端依赖图、Lint、完整依赖安全审计、上海/UTC 双时区测试、六个历史版本数据库与备份兼容、Compose 配置；镜像发布另执行桌面/手机浏览器回归。备份与数据库升级验证脚本都只操作隔离临时副本，不修改工作区或生产数据。

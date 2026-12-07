@@ -1,7 +1,7 @@
 services:
   scheduling-tool:
     # 已发布 AMD64 / ARM64 镜像；升级时保留原有 data、backups 挂载。
-    image: sexyfeifan/scheduling-tool:3.88
+    image: sexyfeifan/scheduling-tool:3.89
     container_name: scheduling-tool
     user: "0:0"
     ports:
