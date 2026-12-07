@@ -62,6 +62,21 @@ it('aborts migration when a physical snapshot cannot be written, then permits re
   await upgraded.ensureBootstrapFiles();
   expect(upgraded.readScheduleByDate('2026-12-01').id).toBe('keep-date');
 });
+
+it('protects historical records once per application release, including prior writes after schema migration', async () => {
+  const { store } = await context();
+  // The schema has already been upgraded. Another release now opens this database.
+  store.db.prepare("INSERT INTO version (key, value) VALUES ('history_protected_app_version', '3.86')").run();
+  store.replaceHistory([{ id: 7, ts: '2020-12-05T04:00:00Z', action: '上一个版本的新增记录' }]);
+  store.protectHistoryOnReleaseStartup();
+  store.appendHistory({ action: '第一条启动记录' });
+  store.db.prepare("UPDATE history SET ts = '2020-12-05T04:00:00Z' WHERE id > 7").run();
+  store.protectHistoryOnReleaseStartup();
+  store.appendHistory({ action: '同版本再次启动' });
+  expect(store.readAllHistory().map(record => record.action)).toEqual([
+    '上一个版本的新增记录', '同版本再次启动'
+  ]);
+});
 async function context() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'scheduling-data-safety-'));
   const ctx = appModule.createApp({ dataDir: path.join(root, 'data'), backupDir: path.join(root, 'backups'), backupPassword: 'isolated-test-admin' });

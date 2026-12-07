@@ -298,6 +298,20 @@ function createSqliteStore(options = {}) {
     getDb().prepare('INSERT OR REPLACE INTO version (key, value) VALUES (?, ?)').run('protected_history_id', String(max));
   }
 
+  function protectHistoryOnReleaseStartup() {
+    getDb().transaction(() => {
+      const read = getDb().prepare('SELECT value FROM version WHERE key = ?');
+      const marker = 'history_protected_app_version';
+      if (read.get(marker)?.value === APP_VERSION) return;
+
+      const newest = getDb().prepare('SELECT COALESCE(MAX(id), 0) AS id FROM history').get().id;
+      const protectedId = Number(read.get('protected_history_id')?.value || 0);
+      const write = getDb().prepare('INSERT OR REPLACE INTO version (key, value) VALUES (?, ?)');
+      write.run('protected_history_id', String(Math.max(newest, protectedId)));
+      write.run(marker, APP_VERSION);
+    }).immediate();
+  }
+
   function readVersion() {
     const row = getDb().prepare('SELECT value FROM version WHERE key = ?').get('main');
     const v = normalizeVersionData(row ? JSON.parse(row.value) : {});
@@ -572,6 +586,7 @@ function createSqliteStore(options = {}) {
     getDataEpoch,
     getContentRevision,
     protectRestoredHistory,
+    protectHistoryOnReleaseStartup,
     getHistoryPolicy: () => ({ dailyLimit: historyDailyLimit, retentionDays: historyRetentionDays, importedHistoryProtected: true }),
     rotateDataEpoch,
     isRestoring: () => restoring,

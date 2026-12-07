@@ -48,6 +48,7 @@ process.once('SIGINT', () => shutdown('SIGINT'));
 
 store.ensureBootstrapFiles()
   .then(async () => {
+    store.protectHistoryOnReleaseStartup();
     logger.info(`DATA_DIR=${store.dataDir}`);
     logger.info(`BACKUP_DIR=${store.backupDir}`);
     httpServer = app.listen(PORT, () => {
