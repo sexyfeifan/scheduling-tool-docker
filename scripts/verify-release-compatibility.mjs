@@ -16,7 +16,7 @@ const Database = require('better-sqlite3');
 const { productVersion } = require('../version.json');
 const writeFixtures = process.argv.includes('--write-fixtures');
 const tags = process.argv.slice(2).filter(arg => arg !== '--write-fixtures');
-if (!tags.length) tags.push(...['3.72', '3.80', '3.81', '3.82', '3.83', '3.84', '3.85', '3.86', '3.87', '3.88']
+if (!tags.length) tags.push(...['3.72', '3.80', '3.81', '3.82', '3.83', '3.84', '3.85', '3.86', '3.87', '3.88', '3.89']
   .filter(version => Number(version) < Number(productVersion)).map(version => `v${version}`));
 // These original release commits are ancestors of the active branch. Their old
 // tags were never published; publishing them would execute obsolete release CI.
@@ -79,6 +79,7 @@ for (const tag of tags) {
     const oldRequire = createRequire(path.join(temp, 'server/package.json'));
     const old = oldRequire('./app').createApp({ dataDir: path.join(temp, 'old-data'), backupDir: path.join(temp, 'old-backups'), backupPassword: 'isolated-compatibility-test-password' });
     runtimes.push(old); await old.store.ensureBootstrapFiles();
+    old.store.protectHistoryOnReleaseStartup?.();
     const settings = old.store.readSettings();
     old.store.writeSettings({ ...settings, commonDirectors: ['测试导演甲', '测试导演乙'],
       customRoleOptions: { makeup: ['测试化妆'] },
@@ -87,7 +88,10 @@ for (const tag of tags) {
       access: { ...settings.access, shareEnabled: true, sharePath: 'canbox', shareToken: 'fixture-share-token' },
       webhook: { enabled: false, platform: 'custom', url: 'https://example.invalid/fixture', dailyTemplate: '测试模板\n第二行', weeklyTemplate: '' } });
     const workflow = { schemaVersion: 1, owner: '测试负责人', dueDate: '2026-12-10', nodes: [{ id: 'fixture_node', title: '历史制作节点', status: 'doing', extra: { preserved: [1, '测试'] } }], extension: { future: true } };
-    old.store.writeSchedules([{ id: 'fixture_day', date: '2026-12-05', projects: [{ id: 'fixture_project', name: '兼容验收项目',
+    const dateExtension = { dayNote: { title: '原有排期备注', customDetails: ['保留', { retained: true }] } };
+    const supportsDateExtension = Number(tag.slice(1)) >= 3.88;
+    old.store.writeSchedules([{ id: 'fixture_day', date: '2026-12-05', ...(supportsDateExtension ? dateExtension : {}),
+      projects: [{ id: 'fixture_project', name: '兼容验收项目',
       director: '测试导演甲、测试导演乙', photographer: '测试摄影', production: '测试制片', location: '测试场地', type: '视频', status: '已确认',
       startTime: '23:00', endTime: '01:00', isAdvertiser: true, advertiserNo: 'fixture-001',
       platforms: ['微博', '抖音', 'B站', '小红书', '视频号'], orientations: ['横屏', '竖屏'],
@@ -97,6 +101,10 @@ for (const tag of tags) {
       before_json: JSON.stringify({ old: '旧值' }), after_json: JSON.stringify({ new: '新值' }), category: 'schedule', ip: '127.0.0.1', user_agent: 'compat-fixture' }]);
     const original = dataOnly(old.store.createSnapshot());
     const document = old.backupService.exportBackupDocument('synthetic-compatibility-fixture');
+    if (supportsDateExtension) {
+      assert.deepStrictEqual(original.schedules[0].dayNote, dateExtension.dayNote);
+      assert.deepStrictEqual(inspectBackupDocument(document).payload, original, `${tag} 备份预检改变了原数据`);
+    }
     document.createdAt = '2026-12-05T04:00:00.000Z';
     old.stop();
 
