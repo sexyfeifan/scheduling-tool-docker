@@ -319,9 +319,9 @@ it('verifies named backup files and distinguishes matching-time operations by ID
   const ts = '2026-12-07T00:00:00.000Z';
   const record = { ts, action: '改期' };
   await fs.writeFile(file, JSON.stringify({ settings: {}, schedules: [], history: [
-    { ...record, id: 10, detail: '项目甲', extension: { retain: true } },
-    { ...record, id: 11, detail: '项目乙' },
     { ...record, detail: '无 ID' },
+    { ...record, id: 1, detail: '项目甲', extension: { retain: true } },
+    { ...record, id: 2, detail: '项目乙' },
     { ...record, detail: '无 ID' }
   ] }));
   const script = fileURLToPath(new URL('../../scripts/verify-backups.mjs', import.meta.url));

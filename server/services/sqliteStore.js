@@ -435,8 +435,13 @@ function createSqliteStore(options = {}) {
     );
     const transaction = getDb().transaction(() => {
       getDb().prepare('DELETE FROM history').run();
-      for (const record of records) {
-        if (!record || typeof record !== 'object' || !record.ts || !record.action) continue;
+      const valid = records.filter(record => record && typeof record === 'object' && record.ts && record.action);
+      // Reserve all IDs from the document before SQLite assigns IDs to
+      // legacy rows. Otherwise a mixed document could assign a row's ID
+      // to an earlier record that did not have one.
+      const knownIds = valid.filter(record => Number.isInteger(record.id));
+      const generatedIds = valid.filter(record => !Number.isInteger(record.id));
+      for (const record of [...knownIds, ...generatedIds]) {
         insert.run(
           Number.isInteger(record.id) ? record.id : null,
           String(record.ts),
