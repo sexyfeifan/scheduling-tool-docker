@@ -133,7 +133,9 @@ const SQLITE_MIGRATIONS = [
     version: 7,
     description: '保留日期级扩展字段',
     up: (db) => {
-      db.exec("ALTER TABLE schedules ADD COLUMN extra_json TEXT NOT NULL DEFAULT '{}'");
+      if (!db.prepare('PRAGMA table_info(schedules)').all().some(column => column.name === 'extra_json')) {
+        db.exec("ALTER TABLE schedules ADD COLUMN extra_json TEXT NOT NULL DEFAULT '{}'");
+      }
     }
   },
 ];
