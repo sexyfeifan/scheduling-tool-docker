@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures.mjs';
 
 test('previews a local legacy file, cancels safely, then restores through the same confirmation', async ({ page, request }) => {
   const name = '备份恢复验收项目';
