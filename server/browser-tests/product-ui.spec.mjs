@@ -82,7 +82,15 @@ test('moves a card and copies it through the visible controls without losing its
   const date = value => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
   const sourceDate = isMobile ? today() : date(monday), name = `移动复制_${Date.now()}`;
   const created = await (await request.post('/api/schedules/projects', { data: { date: sourceDate, project: { name, legacyFields: { retained: { value: 85 } } } } })).json();
+  // The initial fetch is followed by an SSE-open refresh. Wait for both
+  // responses before a native drag so a bootstrap rerender cannot detach it.
+  const firstSseRefreshes = ['/api/schedules', '/api/settings'].map(path => {
+    let requests = 0;
+    return page.waitForResponse(response => new URL(response.url()).pathname === path && ++requests === 2);
+  });
   await page.goto('/');
+  const refreshed = await Promise.all(firstSseRefreshes);
+  await Promise.all(refreshed.map(response => response.finished()));
   const card = page.locator('.project-card').filter({ hasText: name }).filter({ visible: true }).first();
   if (!isMobile) {
     // Move through visible points: dragTo scrolls the 600px target after
