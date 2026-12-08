@@ -3,6 +3,6 @@
   "npmVersion": "3.91.0",
   "dataSchemaVersion": 3,
   "backupFormatVersion": 2,
-  "publishedVersion": "3.90",
-  "releaseStatus": "development"
+  "publishedVersion": "3.91",
+  "releaseStatus": "published"
 }

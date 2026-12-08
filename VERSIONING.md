@@ -58,7 +58,7 @@
 如果版本镜像已经上传、双架构验证或 `latest` 更新中断，保留原版本标签，使用发布输出的镜像索引摘要继续验证。
 
 ```bash
-VERSION=3.90 DOCKERHUB_NAMESPACE=sexyfeifan PUSH_LATEST=0 \
+VERSION=3.91 DOCKERHUB_NAMESPACE=sexyfeifan PUSH_LATEST=0 \
   RESUME_DIGEST='sha256:替换为完整索引摘要' bash scripts/docker-build-push.sh
 ```
 
