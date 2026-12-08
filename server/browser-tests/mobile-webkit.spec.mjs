@@ -1,20 +1,29 @@
 import { expect, test } from './fixtures.mjs';
 import { expectWeeklyExportPixels, observeWeeklyExport, seedWeeklyExportCards } from './weekly-export-check.mjs';
 
-const dateKey = () => {
+const dateKey = page => page.evaluate(() => {
   const date = new Date();
   return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
-};
+});
 
-async function addProject(request, name) {
+async function addProject(page, request, name) {
   const response = await request.post('/api/schedules/projects', {
-    data: { date: dateKey(), project: { name, platforms: ['微博'], orientations: ['竖屏'] } }
+    data: { date: await dateKey(page), project: { name, platforms: ['微博'], orientations: ['竖屏'] } }
   });
   expect(response.ok()).toBe(true);
 }
 
 test('mobile WebKit opens the weekly PNG with the correct card colors and no white action pill', async ({ page, request }) => {
-  const ids = await seedWeeklyExportCards(request, dateKey());
+  // Other tests add cards in and around the current week. Use a dedicated
+  // week so this case always exercises the single-image iOS save path.
+  const exportDate = await page.evaluate(() => {
+    const date = new Date();
+    date.setDate(date.getDate() + 42);
+    date.setHours(12, 0, 0, 0);
+    return date.getTime();
+  });
+  await page.clock.setFixedTime(new Date(exportDate));
+  const ids = await seedWeeklyExportCards(request, await dateKey(page));
   await page.goto('/');
   const colors = await observeWeeklyExport(page, ids, { reflowDuringCapture: true });
   await page.locator('#toolbar-more summary').click();
@@ -28,7 +37,7 @@ test('mobile WebKit opens the weekly PNG with the correct card colors and no whi
 });
 
 test('mobile WebKit keeps landscape navigation and read-only downloads usable', async ({ page, request }) => {
-  await addProject(request, 'WebKit 横屏排期');
+  await addProject(page, request, 'WebKit 横屏排期');
   const response = await request.post('/api/settings/access', {
     headers: { 'x-admin-password': 'browser-test-password' }, data: { shareEnabled: true, sharePath: 'canbox' }
   });
@@ -47,7 +56,7 @@ test('mobile WebKit keeps landscape navigation and read-only downloads usable', 
 
 test('mobile WebKit can open a card immediately after canceling its long-press move', async ({ page, request }) => {
   const name = 'WebKit 取消移动';
-  await addProject(request, name);
+  await addProject(page, request, name);
   await page.goto('/');
   const card = page.locator('.project-card').filter({ hasText: name, visible: true }).first();
   await expect(card).toBeVisible();

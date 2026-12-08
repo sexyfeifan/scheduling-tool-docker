@@ -86,7 +86,9 @@ test('moves a card and copies it through the visible controls without losing its
   const d = new Date(); const monday = new Date(d); monday.setDate(d.getDate() - ((d.getDay() + 6) % 7));
   const date = value => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
   const sourceDate = isMobile ? today() : date(monday), name = `移动复制_${Date.now()}`;
-  const created = await (await request.post('/api/schedules/projects', { data: { date: sourceDate, project: { name, legacyFields: { retained: { value: 85 } } } } })).json();
+  const workflow = { schemaVersion: 1, nodes: [{ id: 'historical-node', title: '旧制作节点', status: 'done' }] };
+  const project = { name, endTime: '17:30', workflow, legacyFields: { retained: { value: 85 } } };
+  const created = await (await request.post('/api/schedules/projects', { data: { date: sourceDate, project } })).json();
   // The initial fetch is followed by an SSE-open refresh. Wait for both
   // responses before a native drag so a bootstrap rerender cannot detach it.
   const firstSseRefreshes = ['/api/schedules', '/api/settings'].map(path => {
@@ -116,7 +118,7 @@ test('moves a card and copies it through the visible controls without losing its
   await page.locator('#confirm-copy').click(); await expect(page.locator('#copy-modal')).not.toBeVisible();
   const all = Object.values(await (await request.get('/api/schedules')).json()).flat().filter(project => project.name === name);
   expect(all).toHaveLength(2); expect(new Set(all.map(project => project.id)).size).toBe(2);
-  expect(all.every(project => project.legacyFields.retained.value === 85)).toBe(true);
+  for (const result of all) expect(result).toMatchObject(project);
 });
 
 test('backs up and previews a recovery point through the administrator interface', async ({ page, request, isMobile }) => {

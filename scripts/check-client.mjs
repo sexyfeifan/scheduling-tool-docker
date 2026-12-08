@@ -31,6 +31,7 @@ function visitModule(filePath) {
 
 visitModule(entry);
 visitModule(path.join(clientDir, 'js', 'readonly.js'));
+visitModule(path.join(modulesDir, 'aiGuide.js'));
 
 const moduleFiles = fs.readdirSync(modulesDir)
   .filter(name => name.endsWith('.js'))
@@ -42,6 +43,8 @@ if (orphanModules.length > 0) {
 
 const indexHtml = fs.readFileSync(path.join(clientDir, 'index.html'), 'utf8');
 const readonlyHtml = fs.readFileSync(path.join(clientDir, 'readonly.html'), 'utf8');
+const aiGuideHtml = fs.readFileSync(path.join(clientDir, 'ai-guide.html'), 'utf8');
+const aiGuideSource = fs.readFileSync(path.join(modulesDir, 'aiGuide.js'), 'utf8');
 const readonlySource = fs.readFileSync(path.join(clientDir, 'js', 'readonly.js'), 'utf8');
 const readonlyStyles = fs.readFileSync(path.join(clientDir, 'css', 'readonly.css'), 'utf8');
 const entryStyles = fs.readFileSync(path.join(clientDir, 'css', 'style.css'), 'utf8');
@@ -49,22 +52,18 @@ const productStyles = fs.readFileSync(path.join(clientDir, 'css', 'product-ui.cs
 const layoutStyles = fs.readFileSync(path.join(clientDir, 'css', 'layout.css'), 'utf8');
 const themeStyles = fs.readFileSync(path.join(clientDir, 'css', 'theme.css'), 'utf8');
 const viewSwitcher = fs.readFileSync(path.join(modulesDir, 'viewSwitcher.js'), 'utf8');
-const localAssets = [...indexHtml.matchAll(/(?:src|href)=["']([^"']+)["']/g)]
-  .map(match => match[1])
-  .filter(value => !/^(?:https?:|data:|#)/.test(value));
-for (const asset of localAssets) {
-  const clean = asset.split(/[?#]/)[0];
-  const target = path.join(clientDir, clean.replace(/^\//, ''));
-  if (!fs.existsSync(target)) failures.push(`index.html 引用了不存在的资源: ${asset}`);
-}
-
-const readonlyAssets = [...readonlyHtml.matchAll(/(?:src|href)=["']([^"']+)["']/g)]
-  .map(match => match[1])
-  .filter(value => !/^(?:https?:|data:|#)/.test(value));
-for (const asset of readonlyAssets) {
-  const clean = asset.split(/[?#]/)[0];
-  const target = path.join(clientDir, clean.replace(/^\//, ''));
-  if (!fs.existsSync(target)) failures.push(`readonly.html 引用了不存在的资源: ${asset}`);
+const pageRoutes = new Set(['/', '/ai/guide']);
+let assetCount = 0;
+for (const [name, html] of [['index.html', indexHtml], ['readonly.html', readonlyHtml], ['ai-guide.html', aiGuideHtml]]) {
+  const assets = [...html.matchAll(/(?:src|href)=["']([^"']+)["']/g)]
+    .map(match => match[1])
+    .filter(value => !/^(?:https?:|data:|#)/.test(value));
+  for (const asset of assets) {
+    const clean = asset.split(/[?#]/)[0];
+    if (pageRoutes.has(clean)) continue;
+    assetCount += 1;
+    if (!fs.existsSync(path.join(clientDir, clean.replace(/^\//, '')))) failures.push(`${name} 引用了不存在的资源: ${asset}`);
+  }
 }
 
 const forbiddenReadonlyMarkers = [
@@ -103,8 +102,7 @@ const requiredUiMarkers = [
   ['id="toolbar-more"', '更多工具菜单'],
   ['class="system-status-strip"', '系统状态条'],
   ['id="mobile-bar-more"', '移动端更多入口'],
-  ['id="share-token-enabled-setting"', '分享令牌保护开关'],
-  ['id="share-token-setting"', '分享令牌输入框'],
+  ['href="/ai/guide"', 'AI 读取指南入口'],
   ['id="save-edit-password"', '独立编辑密码保存按钮'],
   ['id="clear-edit-password"', '明确的编辑密码清除按钮']
 ];
@@ -152,8 +150,8 @@ if (!mainSource.includes("querySelectorAll('.card-more, .card-actions, .delete-b
 if (!mainSource.includes("saveAccessSettings({ clearEditPassword: true })")) {
   failures.push('编辑密码缺少明确清除操作');
 }
-if (!mainSource.includes("shareToken: form.tokenEnabled ? form.token : ''")) {
-  failures.push('分享设置未显式保存公开/令牌保护模式');
+if (!aiGuideSource.includes('/api/ai/schedule') || aiGuideSource.includes('/api/share/')) {
+  failures.push('AI 读取指南应使用工作区排期接口');
 }
 if (!mainSource.includes("showToast('请输入新的编辑密码；留空不会修改当前密码'")) {
   failures.push('编辑密码留空仍可能被误认为清除操作');
@@ -203,4 +201,4 @@ if (failures.length > 0) {
   throw new Error(`前端结构检查失败:\n- ${failures.join('\n- ')}`);
 }
 
-console.log(`前端结构正常: ${visited.size - 1} 个入口依赖模块，${localAssets.length} 个页面资源`);
+console.log(`前端结构正常: ${visited.size - 1} 个入口依赖模块，${assetCount} 个页面资源引用`);

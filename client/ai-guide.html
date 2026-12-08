@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex,nofollow">
+    <meta name="referrer" content="no-referrer">
+    <meta name="theme-color" content="#f8f6ef">
+    <title>AI 读取指南 · 罐头场通告排期</title>
+    <link rel="stylesheet" href="/css/ai-guide.css">
+    <script type="module" src="/js/modules/aiGuide.js"></script>
+</head>
+<body>
+    <header class="ai-header">
+        <div class="ai-container ai-header-inner">
+            <span class="ai-brand">罐头场通告排期</span>
+            <a href="/">返回工作台</a>
+        </div>
+    </header>
+
+    <main class="ai-container ai-page">
+        <header class="ai-intro">
+            <h1>AI 读取指南</h1>
+            <p>用当前工作区的排期，让 AI 查询拍摄日期、项目、地点和人员安排。</p>
+        </header>
+
+        <section class="ai-panel" aria-labelledby="ai-prompt-title">
+            <div class="ai-section-heading">
+                <h2 id="ai-prompt-title">完整提示词</h2>
+                <button type="button" class="ai-button ai-primary" id="ai-copy-prompt">复制完整提示词</button>
+            </div>
+            <textarea class="ai-code ai-prompt" id="ai-prompt" aria-labelledby="ai-prompt-title" readonly spellcheck="false" wrap="soft"></textarea>
+            <p class="ai-feedback" id="ai-prompt-feedback" role="status"></p>
+        </section>
+
+        <section class="ai-panel" aria-labelledby="ai-command-title">
+            <div class="ai-section-heading">
+                <h2 id="ai-command-title">终端读取（CLI）</h2>
+                <button type="button" class="ai-button" id="ai-copy-command">复制命令</button>
+            </div>
+            <textarea class="ai-code ai-command" id="ai-command" aria-labelledby="ai-command-title" readonly spellcheck="false" wrap="soft"></textarea>
+            <p class="ai-note">命令成功后会打印临时 JSON 文件路径，可用 jq 或 Python 读取。工作区需要登录时，可在本机为 curl 加上 <code>--user '用户名'</code> 并按提示输入密码，或在浏览器中登录后下载文件。</p>
+            <p class="ai-feedback" id="ai-command-feedback" role="status"></p>
+        </section>
+
+        <section class="ai-panel" aria-labelledby="ai-download-title">
+            <h2 id="ai-download-title">读取排期 JSON</h2>
+            <p>AI 无法访问站点时，下载此刻的排期快照，随提示词一起上传。需要最新排期时重新下载。</p>
+            <div class="ai-actions">
+                <button type="button" class="ai-button" id="ai-view-json" aria-controls="ai-preview">查看 JSON</button>
+                <button type="button" class="ai-button" id="ai-download-json">下载 JSON</button>
+            </div>
+            <p class="ai-feedback" id="ai-json-feedback" role="status"></p>
+            <details class="ai-preview" id="ai-preview" hidden>
+                <summary>排期数据</summary>
+                <pre class="ai-code" id="ai-json" tabindex="0"></pre>
+            </details>
+        </section>
+
+        <section class="ai-panel" aria-labelledby="ai-use-title">
+            <h2 id="ai-use-title">如何使用</h2>
+            <ol>
+                <li>复制完整提示词，粘贴到能联网或运行终端的 AI 对话中，另起一行写问题。</li>
+                <li>工作区需要登录，或 AI 无法联网时，在本页下载 JSON，再随同提示词和问题上传。</li>
+                <li>核对回答里的日期范围、项目和数据获取时间。查询最新排期时重新读取或下载。</li>
+            </ol>
+            <h3>可以这样问</h3>
+            <ul class="ai-examples">
+                <li>本周有哪些拍摄？按日期列出项目、开始时间和地点。</li>
+                <li>小周下周参与哪些项目？按日期和职能整理。</li>
+                <li>这个月有哪些项目投放 B 站？列出拍摄日期和项目状态。</li>
+            </ul>
+        </section>
+        <noscript><p>启用 JavaScript 后可以复制提示词、读取和下载排期 JSON。</p></noscript>
+    </main>
+</body>
+</html>

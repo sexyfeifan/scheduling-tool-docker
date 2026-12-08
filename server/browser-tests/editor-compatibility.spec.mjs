@@ -84,12 +84,17 @@ test('preserves every untouched historical value when renaming, then updates the
     id: 'legacy-card', name: '旧项目原名', director: ['历史甲', '历史乙'], status: '延期',
     startTime: '9:15', orientations: ['横向', 'portrait'], platforms: ['旧渠道'],
     customFields: { makeup: ['妆造乙', '妆造甲'], retired: { remains: [3, 2, 1] } },
-    legacyFields: { sample: ['扩展', null] }, workflow
+    endTime: '18:30', workflow,
+    legacyFields: { sample: ['扩展', null], endTime: '17:00', workflow: { owner: '旧格式负责人' } }
   }] });
   const before = (await projects(request))[date][0];
 
   await page.goto('/');
-  await card(page, 'legacy-card').click();
+  const legacyCard = card(page, 'legacy-card');
+  await expect(legacyCard).not.toContainText('流程负责人');
+  await legacyCard.click();
+  await expect(page.locator('#project-form').getByRole('heading', { name: /制作流程/ })).toHaveCount(0);
+  await expect(page.locator('#project-end-time')).toHaveCount(0);
   await expect(page.locator('#project-role-director .active')).toHaveCount(2);
   await expect(page.locator('#project-status')).toHaveValue('延期');
   await expect(page.locator('#project-orientation-options .active')).toHaveCount(2);
@@ -109,6 +114,15 @@ test('preserves every untouched historical value when renaming, then updates the
   expect((await projects(request))[date][0]).toEqual({
     ...before, name: '只改名称', customFields: { ...before.customFields, makeup: '妆造甲' }
   });
+
+  await page.locator('#add-project').click();
+  await page.locator('#project-name').fill('新建拍摄排期');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.locator('#project-modal')).not.toBeVisible();
+  const added = Object.values(await projects(request)).flat().find(project => project.name === '新建拍摄排期');
+  expect(added).toBeDefined();
+  expect(added).not.toHaveProperty('workflow');
+  expect(added).not.toHaveProperty('endTime');
 });
 
 for (const disconnected of [false, true]) {

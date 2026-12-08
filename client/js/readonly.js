@@ -4,8 +4,7 @@ import { renderProjectCardIcons, waitForCardIcons } from './modules/cardIcons.js
 import { getStoredRoleValue } from './modules/formValues.js';
 import { getProjectPeople } from '../../shared/personnel.mjs';
 import { captureImagePages, showImagePages } from './modules/exportImage.js';
-import { getProjectWorkflow, workflowSummary } from '../../shared/workflow.mjs';
-import { timelineEntries, timelineHtml } from './modules/timelineView.js';
+import { timelineHtml } from './modules/timelineView.js';
 import { createLoadCoordinator } from './modules/loadState.js';
 
 const DEFAULT_ROLE_CATEGORIES = [
@@ -189,11 +188,9 @@ function projectMatches(project) {
     if (state.status && project.status !== state.status) return false;
     if (!state.search) return true;
     const roleValues = projectPeople(project).map(person => person.name);
-    const workflow = getProjectWorkflow(project);
     const haystack = [
         project.name, project.location, project.type, project.status, project.startTime,
-        project.advertiserNo, ...roleValues, ...(project.platforms || []), workflow.owner,
-        ...(Array.isArray(workflow.nodes) ? workflow.nodes.flatMap(node => node && typeof node === 'object' ? [node.title, node.assignee] : []) : [])
+        project.advertiserNo, ...roleValues, ...(project.platforms || [])
     ].flat().filter(Boolean).join(' ').toLowerCase();
     return haystack.includes(state.search.toLowerCase());
 }
@@ -229,7 +226,6 @@ function cardHtml(project, date) {
         project.location ? `<span class="ro-chip">${escapeHtml(project.location)}</span>` : ''
     ].filter(Boolean).join('');
     const mediaBadges = renderProjectCardIcons(project);
-    const progress = workflowSummary(project);
     return `
         <button type="button" class="ro-card ${project.status === '取消' ? 'cancelled' : ''}"
             data-project-id="${escapeHtml(project.id || '')}" data-date="${escapeHtml(date)}"
@@ -238,7 +234,6 @@ function cardHtml(project, date) {
             ${chips ? `<span class="ro-card-meta">${chips}</span>` : ''}
             ${people ? `<span class="ro-card-people">${escapeHtml(people)}</span>` : ''}
             ${mediaBadges}
-            ${progress.total ? `<span class="ro-card-people">制作节点 ${progress.done}/${progress.total}</span>` : ''}
         </button>`;
 }
 
@@ -376,7 +371,7 @@ function renderHeader(entries, start, end) {
         week: ['周排期', '按日期查看本周全部项目'],
         month: ['月排期', '快速浏览整月项目分布'],
         personnel: ['人员排期', '按人员查看整月工作安排'],
-        timeline: ['全景制作时间轴', '按项目与制作节点查看拍摄、渠道、负责人及截止进度']
+        timeline: ['全景排期', '按项目查看本月拍摄日期与投放平台']
     };
     const [title, description] = labels[state.activeView];
     elements.viewTitle.textContent = title;
@@ -408,7 +403,7 @@ function render() {
     document.getElementById('personnel-width-control').hidden = state.activeView !== 'personnel';
     if (!state.loaded) return;
     const [start, end] = currentRange();
-    const entries = state.activeView === 'timeline' ? timelineEntries(state.schedules, formatDate(start), formatDate(end), projectMatches) : entriesInRange(start, end);
+    const entries = entriesInRange(start, end);
     renderHeader(entries, start, end);
     if (state.activeView === 'day') renderDay();
     if (state.activeView === 'week') renderWeek();
@@ -416,7 +411,7 @@ function render() {
     if (state.activeView === 'personnel') renderPersonnel();
     if (state.activeView === 'timeline') {
         const dates = []; for (let date = new Date(start); date <= end; date = addDays(date, 1)) dates.push(formatDate(date));
-        elements.root.innerHTML = timelineHtml(entries, dates, state.timelinePage);
+        elements.root.innerHTML = entries.length ? timelineHtml(entries, dates, state.timelinePage) : emptyHtml('当前月份没有符合筛选条件的项目');
         elements.root.querySelectorAll('[data-timeline-page]').forEach(button => button.addEventListener('click', () => { state.timelinePage = Number(button.dataset.timelinePage); render(); }));
     }
     wireProjectDetails();
@@ -443,14 +438,6 @@ function showProjectDetail(date, projectId) {
     if (project.laodao) fields.push(['出镜', '姜轩']);
     if (Array.isArray(project.platforms) && project.platforms.length) fields.push(['投放平台', project.platforms.join('、')]);
     if (Array.isArray(project.orientations) && project.orientations.length) fields.push(['拍摄方向', project.orientations.join('、')]);
-    const workflow = getProjectWorkflow(project);
-    if (workflow.owner) fields.push(['项目负责人', workflow.owner]);
-    if (workflow.dueDate) fields.push(['项目截止日期', workflow.dueDate]);
-    if (project.endTime) fields.push(['结束时间', project.endTime]);
-    if (Array.isArray(workflow.nodes)) workflow.nodes.forEach(node => {
-        if (node && typeof node === 'object') fields.push([`制作节点：${node.title || node.name || '未命名'}`,
-            [({ todo: '待开始', doing: '进行中', done: '已完成' })[node.status] || node.status, node.assignee, node.dueDate].filter(Boolean).join(' · ')]);
-    });
 
     const color = typeColor(project.type);
     document.getElementById('detail-content').innerHTML = `

@@ -5,9 +5,13 @@ function createWorkspaceAccess({ password = '', username = 'admin', store }) {
   return (req, res, next) => {
     if (!password) return next();
     const publicAssets = /^(?:\/css\/|\/assets\/|\/js\/modules\/|\/js\/vendor\/|\/shared\/)/;
-    const sharePath = store.readSettings().access?.sharePath || 'canbox';
+    const access = store.readSettings().access;
+    const sharePath = access?.sharePath || 'canbox';
+    // A disabled "ai" share falls back to the workspace guide and its authentication.
+    const requestedShare = /^\/([\w-]+)\/?$/.exec(req.path)?.[1];
+    const isSharePage = requestedShare === sharePath && (requestedShare.toLowerCase() !== 'ai' || access?.shareEnabled);
     if (['/api/health', '/api/ready', '/readonly.html', '/js/readonly.js', '/favicon.ico'].includes(req.path)
-      || req.path === `/${sharePath}` || req.path === `/${sharePath}/`
+      || isSharePage
       || req.path.startsWith('/api/share/') || publicAssets.test(req.path)) return next();
     let credentials = '';
     const header = req.get('authorization') || '';

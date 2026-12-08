@@ -24,6 +24,7 @@ const { createSearchRouter } = require('./routes/search');
 const { createConflictRouter } = require('./routes/conflict');
 const { createStatisticsRouter } = require('./routes/statistics');
 const { createShareRouter, resolveShareAccess } = require('./routes/share');
+const { createAiRouter } = require('./routes/ai');
 const { createBackupService } = require('./services/backupService');
 const { createBackupUploads } = require('./services/backupUploads');
 const { createSqliteStore } = require('./services/sqliteStore');
@@ -227,6 +228,7 @@ function createApp(options = {}) {
   app.use('/api/restore', backupLimiter);
   // 分享接口必须在全局写入保护前声明：它只提供 GET，其他方法始终明确返回 405。
   app.use('/api/share', createShareRouter({ openShareEventStream, store }));
+  app.use('/api/ai', createAiRouter({ store }));
   app.use('/api', (req, res, next) => {
     const epoch = store.getDataEpoch();
     res.setHeader('X-Data-Epoch', epoch);
@@ -269,6 +271,12 @@ function createApp(options = {}) {
   app.use('/api/statistics', createStatisticsRouter({ store }));
   app.use('/api', createSystemRouter({ backupService, requireAdminPassword, store }));
 
+  function sendAiGuide(req, res) {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    res.sendFile(path.join(CLIENT_DIR, 'ai-guide.html'));
+  }
+  app.get('/ai-guide.html', sendAiGuide);
   app.use('/shared', express.static(path.resolve(CLIENT_DIR, '..', 'shared')));
   app.use(express.static(CLIENT_DIR));
   app.get('/', (req, res) => res.sendFile(path.join(CLIENT_DIR, 'index.html')));
@@ -286,6 +294,9 @@ function createApp(options = {}) {
       return next();
     }
   });
+
+  // An existing share named "ai" keeps its address and token check.
+  app.get(['/ai', '/ai/guide'], sendAiGuide);
 
   app.use((error, req, res, next) => {
     logger.error(error);

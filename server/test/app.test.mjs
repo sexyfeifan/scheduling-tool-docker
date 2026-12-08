@@ -943,6 +943,79 @@ describe.sequential('Scheduling Tool API', () => {
     expect(rejectedWrite.body.code).toBe('SHARE_READ_ONLY');
   });
 
+  it('protects AI pages and data with workspace login while preserving an active ai share', async () => {
+    const workspacePassword = 'workspace-test-password';
+    const ctx = await createTempApp({ workspacePassword });
+    cleanupTargets.push(ctx);
+    const guide = await request(ctx.app).get('/ai/guide').auth('admin', workspacePassword).expect(200);
+    expect(guide.headers['cache-control']).toContain('no-store');
+    expect(guide.headers['x-robots-tag']).toContain('noindex');
+    for (const route of ['/ai', '/ai/', '/ai/guide', '/ai/guide/', '/ai-guide.html']) {
+      await request(ctx.app).get(route).expect(401);
+      expect((await request(ctx.app).get(route).auth('admin', workspacePassword).expect(200)).text).toBe(guide.text);
+    }
+
+    const endpoint = '/api/ai/schedule';
+    const denied = await request(ctx.app).get(endpoint).expect(401);
+    expect(denied.headers['www-authenticate']).toMatch(/^Basic /);
+    await request(ctx.app).get(endpoint).set('x-admin-password', 'admin-test').expect(401);
+    await request(ctx.app).get(endpoint).auth('admin', workspacePassword).expect(200);
+
+    const settings = ctx.store.readSettings();
+    const access = { ...settings.access, shareEnabled: true, sharePath: 'ai', shareToken: 'example-share-token' };
+    ctx.store.writeSettings({ ...settings, access });
+    await request(ctx.app).get('/ai').expect(403);
+    const query = { path: 'ai', token: 'example-share-token' };
+    const legacy = await request(ctx.app).get('/ai/').query(query).expect(200);
+    expect(legacy.text).toContain('/js/readonly.js');
+    await request(ctx.app).get('/api/share/bootstrap').query(query).expect(200);
+    await request(ctx.app).get('/api/share/ai').query(query).expect(405);
+    await request(ctx.app).get(endpoint).query(query).expect(401);
+    await request(ctx.app).get('/ai/guide').query(query).expect(401);
+    expect((await request(ctx.app).get('/ai/guide').auth('admin', workspacePassword).expect(200)).text).toBe(guide.text);
+    ctx.store.writeSettings({ ...settings, access: { ...access, shareEnabled: false } });
+    await request(ctx.app).get('/ai').expect(401);
+    expect((await request(ctx.app).get('/ai').auth('admin', workspacePassword).expect(200)).text).toBe(guide.text);
+  });
+
+  it('reads and downloads only the allowed AI schedule fields without configuring a share', async () => {
+    const ctx = await createTempApp({ workspacePassword: '' });
+    cleanupTargets.push(ctx);
+    await request(ctx.app).get('/ai').expect(200);
+    await request(ctx.app).get('/ai/guide').expect(200);
+    const current = ctx.store.readSettings();
+    const access = { ...current.access, shareEnabled: false, sharePath: 'team', shareToken: 'example-share-token' };
+    ctx.store.writeSettings({ ...current, access, commonDirectors: ['甲/乙'], webhook: { url: 'https://example.invalid/private' },
+      roleCategories: [...current.roleCategories, { key: 'makeup', label: '化妆' }, { key: 'light', label: '灯光', optionsKey: 'typeColors' },
+        { key: 'advertiserNo', label: '错误的旧职能' }] });
+    ctx.store.writeSchedules([{ date: '2026-12-08', projects: [] }, { date: '2026-12-09', projects: [{
+      id: 'test-project', name: '拍摄', type: '视频', status: '已确认', startTime: '9:15', location: '一号棚',
+      platforms: ['微博', { hidden: 'omit' }], orientations: ['横屏'], director: '甲/乙', customFields: { makeup: ['丙'], note: 'omit' },
+      advertiserNo: 'private-reference', endTime: '11:15', workflow: { owner: 'private-owner' }, legacyFields: { light: '丁', sample: 'private-extra' }
+    }] }]);
+    const endpoint = '/api/ai/schedule';
+    const response = await request(ctx.app).get(endpoint).expect(200);
+    expect(response.headers['cache-control']).toContain('no-store');
+    expect(response.headers['content-disposition']).toBeUndefined();
+    expect(response.body).toEqual({
+      version: configModule.APP_VERSION, generatedAt: expect.any(String), timeZone: 'Asia/Shanghai',
+      schedules: { '2026-12-08': [], '2026-12-09': [{
+        id: 'test-project', name: '拍摄', type: '视频', status: '已确认', startTime: '9:15', location: '一号棚',
+        platforms: ['微博'], orientations: ['横屏'], people: [{ role: '导演', name: '甲/乙' }, { role: '化妆', name: '丙' }, { role: '灯光', name: '丁' }]
+      }] }
+    });
+    const downloaded = await request(ctx.app).get(endpoint).query({ download: '1' }).expect(200);
+    expect(downloaded.headers['content-disposition']).toBe('attachment; filename="scheduling-readonly.json"');
+    expect(downloaded.body.schedules).toEqual(response.body.schedules);
+    await request(ctx.app).head(endpoint).expect(200);
+    for (const method of ['post', 'put', 'patch', 'delete']) {
+      const denied = await request(ctx.app)[method](endpoint).expect(405);
+      expect(denied.headers.allow).toBe('GET, HEAD');
+    }
+    await request(ctx.app).get('/api/share/bootstrap').query({ path: 'team' }).expect(404);
+    expect(ctx.store.readSettings().access).toEqual(access);
+  });
+
   it('keeps configured credentials when unrelated access settings are saved', async () => {
     const ctx = await createTempApp();
     cleanupTargets.push(ctx);

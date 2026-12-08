@@ -2,9 +2,7 @@ import { createApiClient } from './modules/api.js';
 import { createLoadCoordinator } from './modules/loadState.js';
 import { renderNoticeModal } from './modules/noticeView.js';
 import { renderProjectConflict } from './modules/conflictDialog.js';
-import { createWorkflowEditor } from './modules/workflowEditor.js';
 import { getPersonnelChoices, renderPersonnelChoices } from './modules/personnelManagement.js';
-import { workflowSummary } from '../../shared/workflow.mjs';
 import { getProjectPeople } from '../../shared/personnel.mjs';
 import { captureImagePages, showImagePages } from './modules/exportImage.js';
 import { getMonday, formatDate, formatMonthDay, getWeekDates, getWeekNumber, minutesSinceMidnight } from './modules/date.js';
@@ -125,7 +123,6 @@ const saveSettingsBtn = document.getElementById('save-settings');
 
 // 表单元素
 const projectForm = document.getElementById('project-form');
-const workflowEditor = createWorkflowEditor(document.getElementById('project-workflow-nodes'));
 const projectNameInput = document.getElementById('project-name');
 const projectDateInput = document.getElementById('project-date');
 const selectDateBtn = document.getElementById('select-date-btn');
@@ -151,22 +148,10 @@ const templateList = document.getElementById('template-list');
 const exportDataBtn = document.getElementById('export-data');
 const importDataBtn = document.getElementById('import-data');
 const importFileInput = document.getElementById('import-file');
-const saveAccessSettingsBtn = document.getElementById('save-access-settings');
 const saveEditPasswordBtn = document.getElementById('save-edit-password');
 const clearEditPasswordBtn = document.getElementById('clear-edit-password');
-const copyShareLinkBtn = document.getElementById('copy-share-link');
-const shareEnabledSetting = document.getElementById('share-enabled-setting');
-const sharePathSetting = document.getElementById('share-path-setting');
-const shareTokenEnabledSetting = document.getElementById('share-token-enabled-setting');
-const shareTokenSetting = document.getElementById('share-token-setting');
-const shareTokenControls = document.getElementById('share-token-controls');
-const publicShareWarning = document.getElementById('public-share-warning');
-const toggleShareTokenBtn = document.getElementById('toggle-share-token');
-const generateShareTokenBtn = document.getElementById('generate-share-token');
 const editPasswordSetting = document.getElementById('edit-password-setting');
 const editPasswordStatus = document.getElementById('edit-password-status');
-const shareLinkDisplay = document.getElementById('share-link-display');
-const shareLinkLabel = document.getElementById('share-link-label');
 
 // 日期选择器元素
 const datePickerModal = document.getElementById('date-picker-modal');
@@ -233,13 +218,7 @@ let backupUploadInFlight = false;
 let adminPassword = '';
 let editPassword = '';
 let apiReadOnly = false;
-let accessSettings = {
-    editPasswordEnabled: false,
-    shareEnabled: false,
-    shareToken: '',
-    shareUrl: ''
-};
-let shareSettingsDirty = false;
+let editPasswordEnabled = false;
 let filterState = createDefaultFilters();
 let roleCategories = [];
 const undoManager = createUndoManager();
@@ -493,81 +472,25 @@ async function undoLastChange() {
     showToast(`已撤销：${snapshot.label}`, 'success');
 }
 
-function createShareToken() {
-    const bytes = new Uint8Array(18);
-    window.crypto.getRandomValues(bytes);
-    return Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('');
-}
-
-function readShareForm() {
-    const rawPath = sharePathSetting ? sharePathSetting.value.trim() : 'canbox';
-    const path = rawPath || 'canbox';
-    const tokenEnabled = Boolean(shareTokenEnabledSetting && shareTokenEnabledSetting.checked);
-    return {
-        enabled: Boolean(shareEnabledSetting && shareEnabledSetting.checked),
-        path,
-        tokenEnabled,
-        token: tokenEnabled && shareTokenSetting ? shareTokenSetting.value.trim() : ''
-    };
-}
-
-function buildSharePreviewUrl() {
-    const form = readShareForm();
-    if (!form.enabled) return '';
-    const query = form.token ? `?token=${encodeURIComponent(form.token)}` : '';
-    return `${window.location.origin}/${form.path}${query}`;
-}
-
 function updateEditPasswordStatus() {
     if (!editPasswordStatus || !clearEditPasswordBtn) return;
-    const enabled = Boolean(accessSettings.editPasswordEnabled);
-    editPasswordStatus.textContent = enabled ? '保护已开启' : '未启用';
-    editPasswordStatus.dataset.state = enabled ? 'enabled' : 'disabled';
-    clearEditPasswordBtn.disabled = !enabled;
-}
-
-function updateShareTokenControls() {
-    const tokenEnabled = Boolean(shareTokenEnabledSetting && shareTokenEnabledSetting.checked);
-    if (shareTokenControls) shareTokenControls.hidden = !tokenEnabled;
-    if (publicShareWarning) publicShareWarning.hidden = tokenEnabled;
-}
-
-function updateShareLinkDisplay() {
-    if (!shareLinkDisplay) return;
-    const previewUrl = buildSharePreviewUrl();
-    shareLinkDisplay.textContent = previewUrl || '分享链接尚未启用';
-    if (shareLinkLabel) shareLinkLabel.textContent = shareSettingsDirty ? '保存后地址' : '当前分享地址';
-    if (copyShareLinkBtn) {
-        copyShareLinkBtn.disabled = shareSettingsDirty || !accessSettings.shareEnabled || !accessSettings.shareUrl;
-    }
-}
-
-function markShareSettingsDirty() {
-    shareSettingsDirty = true;
-    updateShareTokenControls();
-    updateShareLinkDisplay();
+    editPasswordStatus.textContent = editPasswordEnabled ? '保护已开启' : '未启用';
+    editPasswordStatus.dataset.state = editPasswordEnabled ? 'enabled' : 'disabled';
+    clearEditPasswordBtn.disabled = !editPasswordEnabled;
 }
 
 async function loadAccessSettings() {
     if (!adminPassword) {
-        accessSettings = { editPasswordEnabled: false, shareEnabled: false, sharePath: 'canbox' };
-        shareSettingsDirty = false;
+        editPasswordEnabled = false;
         updateEditPasswordStatus();
-        updateShareLinkDisplay();
         return;
     }
 
     try {
-        accessSettings = await settingAPI.getAccessSettings();
-        shareEnabledSetting.checked = accessSettings.shareEnabled;
-        if (sharePathSetting) sharePathSetting.value = accessSettings.sharePath || 'canbox';
-        if (shareTokenSetting) shareTokenSetting.value = accessSettings.shareToken || '';
-        if (shareTokenEnabledSetting) shareTokenEnabledSetting.checked = Boolean(accessSettings.shareToken);
+        const access = await settingAPI.getAccessSettings();
+        editPasswordEnabled = Boolean(access.editPasswordEnabled);
         editPasswordSetting.value = '';
-        shareSettingsDirty = false;
         updateEditPasswordStatus();
-        updateShareTokenControls();
-        updateShareLinkDisplay();
     } catch (error) {
         console.error('加载访问设置失败:', error);
         showToast('访问设置加载失败', 'warning');
@@ -1584,12 +1507,6 @@ function createProjectCard(project, dateStr) {
         </div>
     `;
     
-    const progress = workflowSummary(project);
-    if (progress.total || progress.owner || progress.dueDate) {
-        const label = document.createElement('div'); label.className = 'workflow-progress';
-        label.textContent = [progress.owner && `负责人 ${progress.owner}`, progress.total && `节点 ${progress.done}/${progress.total}`, progress.dueDate && `截止 ${progress.dueDate}`].filter(Boolean).join(' · ');
-        card.appendChild(label);
-    }
     // 添加点击事件
     if (!writeLocked) {
         card.addEventListener('keydown', event => {
@@ -2004,7 +1921,7 @@ function setupEventListeners() {
             }
             try {
                 const response = await settingAPI.saveAccessSettings({ editPassword: nextPassword });
-                accessSettings = response.access;
+                editPasswordEnabled = Boolean(response.access.editPasswordEnabled);
                 editPassword = nextPassword;
                 editPasswordSetting.value = '';
                 updateEditPasswordStatus();
@@ -2018,11 +1935,11 @@ function setupEventListeners() {
 
     if (clearEditPasswordBtn) {
         clearEditPasswordBtn.addEventListener('click', async () => {
-            if (!adminPassword || !accessSettings.editPasswordEnabled) return;
+            if (!adminPassword || !editPasswordEnabled) return;
             if (!confirm('确定清除编辑密码吗？清除后，编辑、删除和恢复操作将不再需要密码。')) return;
             try {
                 const response = await settingAPI.saveAccessSettings({ clearEditPassword: true });
-                accessSettings = response.access;
+                editPasswordEnabled = Boolean(response.access.editPasswordEnabled);
                 editPassword = '';
                 if (editPasswordSetting) editPasswordSetting.value = '';
                 updateEditPasswordStatus();
@@ -2034,91 +1951,6 @@ function setupEventListeners() {
         });
     }
 
-    if (shareEnabledSetting) shareEnabledSetting.addEventListener('change', markShareSettingsDirty);
-    if (sharePathSetting) sharePathSetting.addEventListener('input', markShareSettingsDirty);
-    if (shareTokenEnabledSetting) {
-        shareTokenEnabledSetting.addEventListener('change', () => {
-            if (shareTokenEnabledSetting.checked && shareTokenSetting && !shareTokenSetting.value) {
-                shareTokenSetting.value = createShareToken();
-            }
-            markShareSettingsDirty();
-        });
-    }
-    if (shareTokenSetting) shareTokenSetting.addEventListener('input', markShareSettingsDirty);
-    if (generateShareTokenBtn) {
-        generateShareTokenBtn.addEventListener('click', () => {
-            if (shareTokenSetting) shareTokenSetting.value = createShareToken();
-            if (shareTokenEnabledSetting) shareTokenEnabledSetting.checked = true;
-            markShareSettingsDirty();
-        });
-    }
-    if (toggleShareTokenBtn && shareTokenSetting) {
-        toggleShareTokenBtn.addEventListener('click', () => {
-            const revealing = shareTokenSetting.type === 'password';
-            shareTokenSetting.type = revealing ? 'text' : 'password';
-            toggleShareTokenBtn.textContent = revealing ? '隐藏' : '显示';
-            toggleShareTokenBtn.setAttribute('aria-label', revealing ? '隐藏访问令牌' : '显示访问令牌');
-        });
-    }
-
-    if (saveAccessSettingsBtn) {
-        saveAccessSettingsBtn.addEventListener('click', async () => {
-            if (!adminPassword) {
-                showToast('请先解锁管理员功能', 'warning');
-                return;
-            }
-
-            const form = readShareForm();
-            if (!/^[a-zA-Z0-9_-]{1,40}$/.test(form.path)) {
-                showToast('访问路径只能包含字母、数字、短横线和下划线', 'warning');
-                sharePathSetting?.focus();
-                return;
-            }
-            const legacyTokenUnchanged = form.token === (accessSettings.shareToken || '');
-            const tokenFormatValid = /^[a-zA-Z0-9_-]{1,80}$/.test(form.token);
-            if (form.tokenEnabled && (!tokenFormatValid || (form.token.length < 8 && !legacyTokenUnchanged))) {
-                showToast('新访问令牌需要 8–80 位，仅支持字母、数字、短横线和下划线', 'warning');
-                shareTokenSetting?.focus();
-                return;
-            }
-
-            try {
-                const response = await settingAPI.saveAccessSettings({
-                    shareEnabled: form.enabled,
-                    sharePath: form.path,
-                    shareToken: form.tokenEnabled ? form.token : ''
-                });
-                accessSettings = response.access;
-                shareSettingsDirty = false;
-                if (sharePathSetting) sharePathSetting.value = accessSettings.sharePath || 'canbox';
-                if (shareTokenSetting) shareTokenSetting.value = accessSettings.shareToken || '';
-                if (shareTokenEnabledSetting) shareTokenEnabledSetting.checked = Boolean(accessSettings.shareToken);
-                updateShareTokenControls();
-                updateShareLinkDisplay();
-                showToast(form.enabled ? '只读分享设置已保存' : '只读分享已关闭', 'success');
-            } catch (error) {
-                console.error('保存分享设置失败:', error);
-                showToast(error.message || '分享设置保存失败', 'error');
-            }
-        });
-    }
-
-    if (copyShareLinkBtn) {
-        copyShareLinkBtn.addEventListener('click', async () => {
-            if (!accessSettings.shareEnabled || !accessSettings.sharePath) {
-                showToast('请先启用分享链接', 'warning');
-                return;
-            }
-            const url = buildSharePreviewUrl();
-            try {
-                await navigator.clipboard.writeText(url);
-                showToast('分享链接已复制', 'success');
-            } catch (error) {
-                showToast('复制失败，请手动复制', 'warning');
-            }
-        });
-    }
-    
     // 数据导出按钮
     if (exportDataBtn) exportDataBtn.addEventListener('click', exportAllData);
     
@@ -2271,7 +2103,6 @@ function showProjectModal(dayColumn = null) {
     document.getElementById('project-time-hint').textContent = '支持精确到分钟，留空表示未安排时间。';
     // 重置表单
     projectForm.reset();
-    workflowEditor.load();
     currentEditingProject = null;
     currentEditingDay = dayColumn;
     document.getElementById('project-group-section').style.display = 'none';
@@ -2424,7 +2255,6 @@ function editProject(dateStr, projectId) {
     startTimeDirty = false;
     document.getElementById('project-conflict-panel').hidden = true;
     document.getElementById('project-save-status').textContent = '';
-    workflowEditor.load(project);
     currentEditingProject = { date: dateStr, id: project.id, original: JSON.parse(JSON.stringify(project)), dataEpoch: apiClient.getDataEpoch() };
     
     // 更新选项
@@ -2537,7 +2367,6 @@ function setProjectStatus(status) {
 
 function readProjectForm() {
     const fields = {
-        endTime: workflowEditor.readEndTime(),
         name: projectNameInput.value,
         location: getCheckedValues(locationOptionsDiv),
         laodao: projectLaodaoCheckbox.checked,
@@ -2558,7 +2387,7 @@ function readProjectForm() {
             return Array.from(opts.querySelectorAll('.tag-btn.active')).map(b => b.dataset.value);
         })(),
     };
-    return { fields, roles: readProjectRoleSelections(), workflowKey: workflowEditor.getDraftKey() };
+    return { fields, roles: readProjectRoleSelections() };
 }
 
 // 保存项目
@@ -2579,9 +2408,6 @@ async function saveProject() {
         if (!editing || selection.length !== initial.length || selection.some(name => !initial.includes(name))) {
             roles[key] = serializeOptionValues(selection);
         }
-    }
-    if (!editing || draft.workflowKey !== editing.form.workflowKey) {
-        try { fields.workflow = workflowEditor.read(); } catch (error) { showToast(error.message, 'warning'); return; }
     }
     const project = {
         ...mergeProjectRoleValues(originalProject || {}, roles),
@@ -2642,8 +2468,7 @@ async function saveProject() {
 
         if (editing?.groupEntries.length) {
             const changes = [
-                ...Object.entries(fields).filter(([key]) => !['workflow', 'endTime'].includes(key))
-                    .map(([field, to]) => ({ field, to, from: originalProject[field] })),
+                ...Object.entries(fields).map(([field, to]) => ({ field, to, from: originalProject[field] })),
                 ...Object.entries(roles).map(([field, to]) => ({ field, to, from: getStoredRoleValue(originalProject, field), role: true }))
             ].filter(({ from, to }) => JSON.stringify(from) !== JSON.stringify(to));
             if (changes.length) {
@@ -2902,19 +2727,25 @@ async function showAdminModal() {
     const passwordInput = document.getElementById('admin-password-input');
     const confirmBtn = document.getElementById('confirm-admin-password');
     const closeBtn = document.getElementById('close-admin-modal');
+    const tabButtons = modal.querySelectorAll('.admin-tab-btn');
+    const tabPanels = modal.querySelectorAll('.admin-tab-panel');
+    function selectTab(name) {
+        tabButtons.forEach(button => button.classList.toggle('active', button.dataset.tab === name));
+        tabPanels.forEach(panel => {
+            const active = panel.id === `admin-tab-${name}`;
+            panel.classList.toggle('active', active);
+            panel.style.display = active ? 'block' : 'none';
+        });
+    }
+    tabButtons.forEach(button => { button.onclick = () => selectTab(button.dataset.tab); });
+    selectTab('settings');
+    modal.querySelector('.admin-tabs').scrollLeft = 0;
 
-    // 重置为密码输入状态（每次打开都要求重新验证以防会话变更）
-    if (adminPassword) {
+    async function showUnlockedContent() {
         passwordSection.style.display = 'none';
         unlockedContent.style.display = 'flex';
-        const settings = await settingAPI.getSettings();
-        window.__currentSettings = settings;
-        settingsFormRevision = settings.settingsRevision;
-        document.getElementById('settings-sync-status').textContent = '';
-        applyAppearanceSettings(settings);
-        roleCategories = settings.roleCategories || [];
-        renderRoleSettings(settings);
-        updateProjectFormOptions();
+        document.getElementById('admin-tab-settings').scrollTop = 0;
+        await loadSettings();
         setupBackupEvents();
         loadBackupList();
         loadAccessSettings();
@@ -2922,14 +2753,7 @@ async function showAdminModal() {
         loadWebhookSettings();
         loadApiSettings();
         await loadDataManagement();
-        initAnimalSelects(document.getElementById('admin-modal'));
-    } else {
-        passwordSection.style.display = 'block';
-        unlockedContent.style.display = 'none';
-        if (passwordInput) {
-            passwordInput.value = '';
-            passwordInput.focus();
-        }
+        initAnimalSelects(modal);
     }
 
     // 关闭按钮
@@ -2947,28 +2771,8 @@ async function showAdminModal() {
                 if (result && result.valid) {
                     adminPassword = pwd;
                     syncApiReadOnlyState(apiReadOnly);
-                    passwordSection.style.display = 'none';
-                    unlockedContent.style.display = 'flex';
-                    const settings = await settingAPI.getSettings();
-                    window.__currentSettings = settings;
-                    settingsFormRevision = settings.settingsRevision;
-                    document.getElementById('settings-sync-status').textContent = '';
-                    applyAppearanceSettings(settings);
-                    roleCategories = settings.roleCategories || [];
-                    renderRoleSettings(settings);
-                    renderProjectTypes();
-                    renderPlatforms();
-                    updateProjectFormOptions();
-                    setupBackupEvents();
-                    loadBackupList();
-                    loadAccessSettings();
-                    loadHistoryRecords();
-                    loadWebhookSettings();
-                    loadApiSettings();
-                    renderSchedule();
                     showToast('解锁成功', 'success');
-                    await loadDataManagement();
-                    initAnimalSelects(document.getElementById('admin-modal'));
+                    await showUnlockedContent();
                 } else {
                     showToast('密码错误', 'error');
                 }
@@ -2983,17 +2787,6 @@ async function showAdminModal() {
             if (e.key === 'Enter' && confirmBtn) confirmBtn.click();
         };
     }
-
-    // Tab 切换
-    modal.querySelectorAll('.admin-tab-btn').forEach(btn => {
-        btn.onclick = () => {
-            modal.querySelectorAll('.admin-tab-btn').forEach(b => b.classList.remove('active'));
-            modal.querySelectorAll('.admin-tab-panel').forEach(p => { p.style.display = 'none'; p.classList.remove('active'); });
-            btn.classList.add('active');
-            const panel = document.getElementById(`admin-tab-${btn.dataset.tab}`);
-            if (panel) { panel.style.display = 'block'; panel.classList.add('active'); }
-        };
-    });
 
     // 操作记录刷新按钮
     const historyRefreshBtn = document.getElementById('history-refresh-btn');
@@ -3016,7 +2809,16 @@ async function showAdminModal() {
         };
     }
 
-    modal.style.display = 'block';
+    if (adminPassword) {
+        await showUnlockedContent();
+    } else {
+        passwordSection.style.display = 'block';
+        unlockedContent.style.display = 'none';
+        if (passwordInput) {
+            passwordInput.value = '';
+            passwordInput.focus();
+        }
+    }
 }
 
 // ── 冲突预警 Modal ──

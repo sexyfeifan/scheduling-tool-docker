@@ -16,7 +16,7 @@ const Database = require('better-sqlite3');
 const { productVersion } = require('../version.json');
 const writeFixtures = process.argv.includes('--write-fixtures');
 const tags = process.argv.slice(2).filter(arg => arg !== '--write-fixtures');
-if (!tags.length) tags.push(...['3.72', '3.80', '3.81', '3.82', '3.83', '3.84', '3.85', '3.86', '3.87', '3.88', '3.89']
+if (!tags.length) tags.push(...['3.72', '3.80', '3.81', '3.82', '3.83', '3.84', '3.85', '3.86', '3.87', '3.88', '3.89', '3.90']
   .filter(version => Number(version) < Number(productVersion)).map(version => `v${version}`));
 // These original release commits are ancestors of the active branch. Their old
 // tags were never published; publishing them would execute obsolete release CI.
@@ -48,7 +48,9 @@ async function startAndReadDatabase(dataDir, backupDir, { verifyPassword }) {
       });
     });
     const base = `http://127.0.0.1:${port}/api`;
-    assert.equal((await fetch(`${base}/ready`, { signal: AbortSignal.timeout(5000) })).status, 200);
+    const ready = await fetch(`${base}/ready`, { signal: AbortSignal.timeout(5000) });
+    assert.equal(ready.status, 200);
+    assert.equal((await ready.json()).version, productVersion);
     if (verifyPassword) {
       const response = await fetch(`${base}/verify-password`, { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ password }), signal: AbortSignal.timeout(5000) });
@@ -101,6 +103,7 @@ for (const tag of tags) {
       before_json: JSON.stringify({ old: '旧值' }), after_json: JSON.stringify({ new: '新值' }), category: 'schedule', ip: '127.0.0.1', user_agent: 'compat-fixture' }]);
     const original = dataOnly(old.store.createSnapshot());
     const document = old.backupService.exportBackupDocument('synthetic-compatibility-fixture');
+    assert.equal(document.sourceAppVersion, tag.slice(1), `${tag} 源码导出的备份版本不匹配`);
     if (supportsDateExtension) {
       assert.deepStrictEqual(original.schedules[0].dayNote, dateExtension.dayNote);
       assert.deepStrictEqual(inspectBackupDocument(document).payload, original, `${tag} 备份预检改变了原数据`);

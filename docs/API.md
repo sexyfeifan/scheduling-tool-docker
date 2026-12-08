@@ -1,6 +1,6 @@
 # 罐头场通告排期系统 — API 文档
 
-> 版本：v3.90 | Base URL: `/api`
+> 版本：v3.91（本地开发）| Base URL: `/api`
 > 更新日期：2026-12-06
 
 ---
@@ -11,6 +11,7 @@
 - [系统](#系统)
 - [排期](#排期)
 - [独立只读分享](#独立只读分享)
+- [AI 读取指南](#ai-读取指南)
 - [设置](#设置)
 - [备份](#备份)
 - [Webhook](#webhook)
@@ -316,7 +317,7 @@ v3.86 移动请求可在 `params.expectedSourceDate` 提供操作时所在日期
 
 ## 独立只读分享
 
-后台启用分享后，默认访问 `/canbox`。管理员可以自定义路径并配置可选分享令牌。该地址返回独立的 `readonly.html`，不会加载主工作台或编辑代码。
+已启用的只读看板默认访问 `/canbox`。既有自定义路径和可选令牌继续生效。该地址返回独立的 `readonly.html`。
 
 ### GET /api/share/bootstrap
 
@@ -346,6 +347,18 @@ v3.86 移动请求可在 `params.expectedSourceDate` 提供操作时所在日期
 ```json
 { "message": "只读分享接口不接受写入操作", "code": "SHARE_READ_ONLY" }
 ```
+
+---
+
+## AI 读取指南
+
+### GET /api/ai/schedule
+
+读取当前工作区排期。开启 `WORKSPACE_PASSWORD` 时，沿用编辑工作区的 HTTP Basic 登录。可加 `download=1` 下载 `scheduling-readonly.json`。
+
+顶层字段为 `version`、`generatedAt`、`timeZone` 和 `schedules`。`schedules` 以拍摄日期为键，值为项目数组。项目只提供 `id`、`name`、`type`、`status`、`startTime`、`location`、`platforms`、`orientations` 和 `people`，其中 `people` 是包含 `role` 和 `name` 的数组。
+
+在 `/ai/guide` 可复制提示词和 curl 命令，也可直接查看或下载 JSON。`/ai` 可作为指南入口，已有的 `/ai` 看板地址优先保留原用途。
 
 ---
 

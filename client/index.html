@@ -87,6 +87,7 @@
                         <button id="conflict-btn" class="btn icon-btn" title="冲突预警">预警</button>
                         <button id="heatmap-btn" class="btn icon-btn" title="工作量热力图">🔥 热力图</button>
                         <button id="webhook-btn" class="btn icon-btn" title="Webhook 推送">📤 推送</button>
+                        <a class="btn ai-guide-link" href="/ai/guide">AI 读取指南</a>
                     </div>
                 </details>
                 <div class="ac-datetime" id="ac-clock" aria-label="当前日期和时间">
@@ -349,17 +350,6 @@
                     </section>
 
                     <!-- 项目组：同名日程关联 -->
-                    <section class="project-form-section" aria-label="制作流程">
-                        <h3>制作流程（可选）</h3>
-                        <div class="project-form-grid">
-                            <label>项目负责人<input id="project-owner" maxlength="120" placeholder="负责人姓名"></label>
-                            <label>项目截止日期<input id="project-due-date" type="date"></label>
-                            <label>拍摄结束时间<input id="project-end-time" type="time"><small>早于开始时间时按次日结束计算</small></label>
-                        </div>
-                        <div id="project-workflow-nodes"></div>
-                        <button id="add-workflow-node" class="btn" type="button">添加制作节点</button>
-                    </section>
-
                     <div id="project-group-section" class="form-group" style="display:none;background:rgba(25,200,185,0.06);border:1px solid rgba(25,200,185,0.2);border-radius:12px;padding:10px 14px;margin-top:4px;">
                         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
                             <span style="font-size:12px;font-weight:700;color:#19c8b9;">📎 项目组</span>
@@ -681,61 +671,6 @@
                             <div class="access-card-actions">
                                 <button id="save-edit-password" class="btn primary" type="button">保存编辑密码</button>
                                 <button id="clear-edit-password" class="btn danger-outline" type="button">清除编辑密码</button>
-                            </div>
-                        </section>
-
-                        <section class="access-card access-card-share" aria-labelledby="share-access-title">
-                            <div class="access-card-header">
-                                <div>
-                                    <span class="access-card-kicker">访客端</span>
-                                    <h3 id="share-access-title">独立只读页面</h3>
-                                </div>
-                                <label class="animal-switch access-master-switch">
-                                    <input type="checkbox" id="share-enabled-setting" class="switch-input">
-                                    <span class="switch"><span class="handle"></span></span>
-                                    <span class="animal-switch-label">启用分享</span>
-                                </label>
-                            </div>
-                            <p class="access-card-summary">访客可以查看日、周、月和人员排期，但页面没有新增、编辑、移动或设置入口。</p>
-
-                            <div class="access-field-grid">
-                                <div class="form-group">
-                                    <label for="share-path-setting">只读访问路径</label>
-                                    <div class="access-prefix-input">
-                                        <span>/</span>
-                                        <input type="text" id="share-path-setting" maxlength="40" spellcheck="false" autocomplete="off" placeholder="canbox" value="canbox">
-                                    </div>
-                                    <p class="hint-text">仅支持字母、数字、短横线和下划线。</p>
-                                </div>
-
-                                <div class="form-group access-token-setting">
-                                    <label class="animal-switch access-token-switch">
-                                        <input type="checkbox" id="share-token-enabled-setting" class="switch-input">
-                                        <span class="switch"><span class="handle"></span></span>
-                                        <span class="animal-switch-label">使用访问令牌保护</span>
-                                    </label>
-                                    <div id="share-token-controls" class="access-token-controls" hidden>
-                                        <div class="access-token-input-row">
-                                            <input type="password" id="share-token-setting" maxlength="80" spellcheck="false" autocomplete="new-password" placeholder="输入或生成访问令牌">
-                                            <button id="toggle-share-token" class="btn compact-btn" type="button" aria-label="显示访问令牌">显示</button>
-                                            <button id="generate-share-token" class="btn compact-btn" type="button">重新生成</button>
-                                        </div>
-                                        <p class="hint-text">令牌会包含在分享链接中。重新生成后，旧链接立即失效。</p>
-                                    </div>
-                                    <p id="public-share-warning" class="access-warning">当前为公开只读：任何知道此地址的人都可以查看全部排期。</p>
-                                </div>
-                            </div>
-
-                            <div class="share-link-preview" aria-live="polite">
-                                <div>
-                                    <span id="share-link-label" class="share-link-label">当前分享地址</span>
-                                    <code id="share-link-display">分享链接尚未启用</code>
-                                </div>
-                                <button id="copy-share-link" class="btn" type="button">复制链接</button>
-                            </div>
-
-                            <div class="access-card-actions">
-                                <button id="save-access-settings" class="btn primary" type="button">保存分享设置</button>
                             </div>
                         </section>
                     </div>
