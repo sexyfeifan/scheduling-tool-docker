@@ -80,10 +80,11 @@ function createApp(options = {}) {
         upgradeInsecureRequests: null,
         scriptSrc: ["'self'", "'unsafe-inline'"],
         scriptSrcAttr: ["'unsafe-inline'"],
-        styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://fonts.loli.net"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", "data:", "blob:"],
         connectSrc: ["'self'"],
-        fontSrc: ["'self'", "data:", "https://fonts.gstatic.com", "https://fonts.loli.net", "https://fonts.googleapis.com", "https://cdn.jsdelivr.net"],
+        // 字体已自托管在 client/assets/fonts；不再允许任何外部字体来源。
+        fontSrc: ["'self'", "data:"],
         objectSrc: ["'none'"],
         mediaSrc: ["'self'"],
         frameSrc: ["'none'"],

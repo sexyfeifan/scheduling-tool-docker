@@ -20,8 +20,8 @@ export function renderNoticeModal(dateStr, { schedules: scheduleData, roles: rol
     } else {
         body.innerHTML = projects.map((p, i) => {
             const meta = [
-                p.startTime ? `⏰ ${escapeHtml(p.startTime)}` : '',
-                p.location ? `📍 ${escapeHtml(p.location)}` : ''
+                p.startTime ? `时间: ${escapeHtml(p.startTime)}` : '',
+                p.location ? `地点: ${escapeHtml(p.location)}` : ''
             ];
             const cats = (roleCategories || []).filter(c => c.key !== 'location');
             cats.forEach(cat => {

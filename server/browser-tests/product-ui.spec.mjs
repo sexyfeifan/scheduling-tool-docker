@@ -78,8 +78,23 @@ test('cards keep icons inside their borders and support keyboard editing', async
     const boundary = element.getBoundingClientRect();
     return [...element.querySelectorAll('img[data-card-icon]')].every(image => { const box = image.getBoundingClientRect(); return box.width <= 20 && box.height <= 20 && box.left >= boundary.left && box.right <= boundary.right + 1; });
   })).toBe(true);
-  await card.focus(); await page.keyboard.press('Enter');
+  await card.locator('.project-card-open').focus(); await page.keyboard.press('Enter');
   await expect(page.locator('#project-modal')).toBeVisible(); await expect(page.locator('#project-name')).toHaveValue(name);
+});
+
+test('card main action is a separate labelled button, not a nested interactive tree', async ({ page, request }) => {
+  const name = `卡片无障碍结构_${Date.now()}`;
+  await request.post('/api/schedules/projects', { data: { date: today(), project: { name } } });
+  await page.goto('/');
+  const card = page.locator('.project-card').filter({ hasText: name }).filter({ visible: true }).first();
+  await expect(card).toBeVisible();
+  expect(await card.getAttribute('role')).toBeNull();
+  const open = card.locator(':scope > .project-card-open');
+  await expect(open).toHaveAttribute('aria-label', new RegExp(name));
+  await expect(open.locator('button, a, summary, [tabindex]')).toHaveCount(0);
+  await open.focus(); await page.keyboard.press('Enter');
+  await expect(page.locator('#project-modal')).toBeVisible();
+  await expect(page.locator('#project-name')).toHaveValue(name);
 });
 
 test('moves a card and copies it through the visible controls without losing its ID or extension fields', async ({ page, request, isMobile }) => {
@@ -191,4 +206,42 @@ test('renders historical role options as literal text in administrator settings'
   await page.locator('#admin-password-input').fill('browser-test-password'); await page.locator('#confirm-admin-password').click();
   await expect(page.locator('.role-options-textarea').first()).toHaveValue(value);
   await expect(page.locator('[data-role-injected]')).toHaveCount(0);
+});
+
+test('dragging a card shows a velocity ghost and labels the hovered drop day', async ({ page, request, isMobile }) => {
+  test.skip(isMobile, 'desktop native drag feedback');
+  const name = `拖拽惯性反馈_${Date.now()}`;
+  await request.post('/api/schedules/projects', { data: { date: today(), project: { name } } });
+  await page.goto('/');
+  const card = page.locator('.project-card').filter({ hasText: name }).filter({ visible: true }).first();
+  await expect(card).toBeVisible();
+  const transfer = await page.evaluateHandle(() => new window.DataTransfer());
+  await card.dispatchEvent('dragstart', { dataTransfer: transfer });
+  await expect(page.locator('.drag-ghost')).toHaveCount(1);
+  await page.locator('#tuesday').dispatchEvent('dragover', { dataTransfer: transfer, clientX: 520, clientY: 320 });
+  await expect(page.locator('.drag-ghost-target')).toContainText('周二');
+  await expect.poll(async () => page.locator('.drag-ghost').evaluate(el => el.style.transform)).toMatch(/rotate\(/);
+  await card.dispatchEvent('dragend', { dataTransfer: transfer });
+  await expect(page.locator('.drag-ghost')).toHaveCount(0);
+});
+
+test('personnel name column width can be resized by keyboard and survives a reload', async ({ page, request }) => {
+  await request.post('/api/schedules/projects', { data: { date: today(), project: { name: `列宽拖拽_${Date.now()}` } } });
+  await page.goto('/');
+  await page.getByRole('button', { name: '人', exact: true }).click();
+  const nameCol = page.locator('.personnel-name-col').first();
+  await expect(nameCol).toBeVisible();
+  const width = async () => Math.round((await nameCol.boundingBox()).width);
+  expect(await width()).toBe(140);
+  const handle = page.locator('.personnel-col-resize').first();
+  await handle.focus();
+  await page.keyboard.press('ArrowRight');
+  expect(await width()).toBe(156);
+  await expect(handle).toHaveAttribute('aria-valuenow', '156');
+  await page.reload();
+  await page.getByRole('button', { name: '人', exact: true }).click();
+  await expect(nameCol).toBeVisible();
+  expect(await width()).toBe(156);
+  await page.locator('.personnel-col-resize').first().dblclick();
+  expect(await width()).toBe(140);
 });

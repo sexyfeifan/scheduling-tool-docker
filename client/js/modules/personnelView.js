@@ -4,7 +4,7 @@
  * 显示设置中所有人员（含无排期的），按 roleCategories 顺序排列
  */
 
-import { escapeHtml, escapeAttr, formatDate, shiftCalendarMonth } from './utils.js';
+import { escapeHtml, escapeAttr, formatDate, shiftCalendarMonth, ensureTextContrast } from './utils.js';
 import { getStoredRoleValue, parseStoredOptionValues } from './formValues.js';
 
 const ROLE_COLORS = {
@@ -18,10 +18,44 @@ const ROLE_COLORS = {
   location: '#794f27'
 };
 
+const NAME_WIDTH_KEY = 'scheduling-personnel-name-width';
+const NAME_WIDTH_DEFAULT = 140;
+const NAME_WIDTH_MIN = 96;
+const NAME_WIDTH_MAX = 420;
+const NAME_WIDTH_STEP = 16;
+
 export function createPersonnelViewModule({ api, onJumpToWeek }) {
   let currentDate = new Date();
   let cachedData = {};
   let renderRevision = 0;
+
+  function clampNameWidth(value) {
+    return Math.max(NAME_WIDTH_MIN, Math.min(NAME_WIDTH_MAX, Math.round(Number(value) || NAME_WIDTH_DEFAULT)));
+  }
+
+  function readNameWidth() {
+    try {
+      const stored = Number(window.localStorage?.getItem(NAME_WIDTH_KEY));
+      if (Number.isFinite(stored) && stored > 0) return clampNameWidth(stored);
+    } catch { /* Private browsing can disable storage. */ }
+    return NAME_WIDTH_DEFAULT;
+  }
+
+  let nameColumnWidth = readNameWidth();
+
+  function applyNameColumnWidth(container = document.getElementById('personnel-view-table')) {
+    // 单元测试用轻量 DOM stub：缺少浏览器样式 API 时跳过即可。
+    if (!container || !container.style?.setProperty) return;
+    container.style.setProperty('--personnel-name-width', `${nameColumnWidth}px`);
+    const handle = container.querySelector?.('.personnel-col-resize');
+    if (handle) handle.setAttribute('aria-valuenow', String(nameColumnWidth));
+  }
+
+  function setNameColumnWidth(value) {
+    nameColumnWidth = clampNameWidth(value);
+    applyNameColumnWidth();
+    try { window.localStorage?.setItem(NAME_WIDTH_KEY, String(nameColumnWidth)); } catch { /* Keep in-memory width. */ }
+  }
 
   function init() {
     const prevBtn = document.getElementById('personnel-prev');
@@ -30,6 +64,50 @@ export function createPersonnelViewModule({ api, onJumpToWeek }) {
     if (nextBtn) nextBtn.addEventListener('click', () => { currentDate = shiftCalendarMonth(currentDate, 1); render(); });
     const toggleScheduled = document.getElementById('personnel-scheduled-only');
     if (toggleScheduled) toggleScheduled.addEventListener('change', () => render());
+
+    const container = document.getElementById('personnel-view-table');
+    if (!container) return;
+    applyNameColumnWidth(container);
+
+    // elastic-panel-resize 思路：拖动姓名列右缘，方向键/Home/End 可键盘调节，
+    // 双击或 Esc 重置为默认宽度。
+    container.addEventListener('pointerdown', event => {
+      const handle = event.target.closest?.('.personnel-col-resize');
+      if (!handle) return;
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      event.preventDefault();
+      const startX = event.clientX;
+      const startWidth = nameColumnWidth;
+      const move = moveEvent => setNameColumnWidth(startWidth + (moveEvent.clientX - startX));
+      const finish = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', finish);
+        window.removeEventListener('pointercancel', finish);
+        handle.classList.remove('resizing');
+        document.body.classList.remove('is-resizing-personnel-col');
+      };
+      handle.classList.add('resizing');
+      document.body.classList.add('is-resizing-personnel-col');
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', finish);
+      window.addEventListener('pointercancel', finish);
+    });
+
+    container.addEventListener('keydown', event => {
+      const handle = event.target.closest?.('.personnel-col-resize');
+      if (!handle) return;
+      if (event.key === 'ArrowLeft') setNameColumnWidth(nameColumnWidth - NAME_WIDTH_STEP);
+      else if (event.key === 'ArrowRight') setNameColumnWidth(nameColumnWidth + NAME_WIDTH_STEP);
+      else if (event.key === 'Home') setNameColumnWidth(NAME_WIDTH_MIN);
+      else if (event.key === 'End') setNameColumnWidth(NAME_WIDTH_MAX);
+      else if (event.key === 'Escape') setNameColumnWidth(NAME_WIDTH_DEFAULT);
+      else return;
+      event.preventDefault();
+    });
+
+    container.addEventListener('dblclick', event => {
+      if (event.target.closest?.('.personnel-col-resize')) setNameColumnWidth(NAME_WIDTH_DEFAULT);
+    });
   }
 
   async function render() {
@@ -150,12 +228,11 @@ export function createPersonnelViewModule({ api, onJumpToWeek }) {
         if (proj.name && proj.name.length > maxNameLen) maxNameLen = proj.name.length;
       });
     });
-    const nameColWidth = '140px';
     const dayColWidth = Math.max(80, maxNameLen * 14 + 16) + 'px';
-    const gridCols = `${nameColWidth} repeat(${dates.length}, ${dayColWidth})`;
+    const gridCols = `var(--personnel-name-width, ${NAME_WIDTH_DEFAULT}px) repeat(${dates.length}, ${dayColWidth})`;
 
     html += `<div class="personnel-header" style="grid-template-columns:${gridCols}">`;
-    html += '<div class="personnel-header-cell personnel-name-col">人员</div>';
+    html += `<div class="personnel-header-cell personnel-name-col">人员<span class="personnel-col-resize" role="separator" aria-orientation="vertical" aria-label="调整人员列宽" aria-valuemin="${NAME_WIDTH_MIN}" aria-valuemax="${NAME_WIDTH_MAX}" aria-valuenow="${nameColumnWidth}" tabindex="0" title="拖动调整列宽，双击重置"></span></div>`;
     dates.forEach(date => {
       const d = new Date(date);
       const isWeekend = d.getDay() === 0 || d.getDay() === 6;
@@ -209,6 +286,7 @@ export function createPersonnelViewModule({ api, onJumpToWeek }) {
     html += '</div>';
 
     container.innerHTML = html;
+    applyNameColumnWidth(container);
 
     container.querySelectorAll('.personnel-cell').forEach(cell => {
       cell.addEventListener('click', () => {
@@ -230,6 +308,6 @@ const STATUS_COLORS = {
 const TYPE_COLORS_PROXY = new Proxy({}, {
   get(_, typeName) {
     const hex = (window.typeColors && Object.hasOwn(window.typeColors, typeName) && window.typeColors[typeName]) || (window.getTypeColor && window.getTypeColor(typeName)) || '#9f927d';
-    return { bg: hex, color: '#fff' };
+    return { bg: ensureTextContrast(hex), color: '#fff' };
   }
 });

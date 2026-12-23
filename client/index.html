@@ -9,14 +9,12 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
     <link rel="apple-touch-icon" href="/icons/icon-192.png">
     <title>罐头场通告排期</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
-    <link href="https://fonts.loli.net/css2?family=Nunito:wght@400;600;700;800&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <link rel="stylesheet" href="css/fonts.css">
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="css/animal-island-forms.css">
     <link rel="stylesheet" href="css/animal-island-components.css">
     <link rel="stylesheet" href="css/animal-island-icons.css">
+    <link rel="stylesheet" href="css/polish.css">
     <link rel="manifest" href="manifest.json">
     <script src="js/vendor/html2canvas.min.js"></script>
     <style>
@@ -57,8 +55,8 @@
                     <p class="header-subtitle">排期、人员与通告统一工作台</p>
                 </div>
                 <div class="header-primary-actions" aria-label="主要操作">
-                    <button id="admin-btn" class="btn secondary icon-btn" title="设置与管理">⚙ 设置</button>
-                    <button id="add-project" class="btn primary icon-btn" title="新增项目">➕ 新增</button>
+                    <button id="admin-btn" class="btn secondary icon-btn" title="设置与管理">设置</button>
+                    <button id="add-project" class="btn primary icon-btn" title="新增项目">新增</button>
                 </div>
             </div>
             <div class="toolbar product-toolbar">
@@ -75,18 +73,18 @@
                     <button id="view-personnel" class="btn icon-btn view-btn" title="人员排期">人</button>
                 </div>
                 <div class="toolbar-group common-actions" aria-label="常用工具">
-                    <button id="export-image" class="btn secondary icon-btn" title="导出图片" data-tooltip="将本周排期导出为精美图片">🖼 导出</button>
-                    <button id="export-week-text" class="btn secondary icon-btn" title="导出本周通告">📋 通告</button>
-                    <button id="paste-recognition" class="btn secondary icon-btn" title="粘贴识别">📌 粘贴</button>
+                    <button id="export-image" class="btn secondary icon-btn" title="导出图片" data-tooltip="将本周排期导出为精美图片">导出</button>
+                    <button id="export-week-text" class="btn secondary icon-btn" title="导出本周通告">通告</button>
+                    <button id="paste-recognition" class="btn secondary icon-btn" title="粘贴识别">粘贴</button>
                 </div>
                 <details class="toolbar-more" id="toolbar-more">
                     <summary class="btn icon-btn" aria-label="打开更多工具">••• <span>更多</span></summary>
                     <div class="toolbar-more-menu" role="group" aria-label="更多工具">
-                        <button id="mobile-export-image" class="btn icon-btn mobile-only-tool" title="导出周视图图片">🖼 导出周视图</button>
+                        <button id="mobile-export-image" class="btn icon-btn mobile-only-tool" title="导出周视图图片">导出周视图</button>
                         <button id="undo-action" class="btn icon-btn" disabled title="撤销" data-tooltip="撤销上一步操作">↩ 撤销</button>
                         <button id="conflict-btn" class="btn icon-btn" title="冲突预警">预警</button>
-                        <button id="heatmap-btn" class="btn icon-btn" title="工作量热力图">🔥 热力图</button>
-                        <button id="webhook-btn" class="btn icon-btn" title="Webhook 推送">📤 推送</button>
+                        <button id="heatmap-btn" class="btn icon-btn" title="工作量热力图">热力图</button>
+                        <button id="webhook-btn" class="btn icon-btn" title="Webhook 推送">推送</button>
                         <a class="btn ai-guide-link" href="/ai/guide">AI 读取指南</a>
                     </div>
                 </details>
@@ -117,7 +115,7 @@
             <div class="version-info" id="version-info">
                 <span class="version-number">v—</span>
                 <span class="version-date">正在读取版本</span>
-                <button id="force-refresh" class="btn icon-btn status-refresh" title="强制刷新（清除缓存）" aria-label="强制刷新并清除缓存">🔄</button>
+                <button id="force-refresh" class="btn icon-btn status-refresh" title="强制刷新（清除缓存）" aria-label="强制刷新并清除缓存">刷新</button>
             </div>
         </div>
 
@@ -175,8 +173,8 @@
                 <div class="touch-detail-header">
                     <span id="touch-detail-date" class="touch-detail-date"></span>
                     <div style="display:flex;gap:8px;align-items:center;">
-                        <button id="touch-detail-add" class="btn primary icon-btn touch-detail-add">➕ 新增</button>
-                        <button id="touch-detail-close" class="touch-detail-close" aria-label="关闭当日排期详情">✕</button>
+                        <button id="touch-detail-add" class="btn primary icon-btn touch-detail-add">新增</button>
+                        <button id="touch-detail-close" class="touch-detail-close" aria-label="关闭当日排期详情">×</button>
                     </div>
                 </div>
                 <div id="touch-detail-content" class="touch-detail-content"></div>
@@ -199,7 +197,7 @@
                     <button id="month-prev" class="btn icon-btn">◀</button>
                     <span id="month-view-title" class="month-view-title"></span>
                     <button id="month-next" class="btn icon-btn">▶</button>
-                    <button id="month-export" class="btn secondary icon-btn" title="导出月视图图片" style="margin-left:4px;">📸</button>
+                    <button id="month-export" class="btn secondary icon-btn" title="导出月视图图片" aria-label="导出月视图图片" style="margin-left:4px;">导出</button>
                     <div class="month-toggle">
                         <button id="month-show-project" class="btn small active">项目</button>
                         <button id="month-show-person" class="btn small">人员</button>
@@ -214,16 +212,16 @@
                     <button id="personnel-prev" class="btn icon-btn">◀</button>
                     <span id="personnel-view-title" class="personnel-view-title"></span>
                     <button id="personnel-next" class="btn icon-btn">▶</button>
-                    <button id="personnel-export" class="btn secondary icon-btn" title="导出人员视图图片" style="margin-left:4px;">📸</button>
+                    <button id="personnel-export" class="btn secondary icon-btn" title="导出人员视图图片" aria-label="导出人员视图图片" style="margin-left:4px;">导出</button>
                     <div class="personnel-toggle" style="margin-left:auto;display:flex;align-items:center;gap:8px;">
                         <label class="toggle-switch" title="只显示有排期的人员">
-                            <input type="checkbox" id="personnel-scheduled-only">
+                            <input type="checkbox" id="personnel-scheduled-only" aria-label="仅显示有排期的人员">
                             <span class="toggle-slider"></span>
                         </label>
                         <span style="font-size:12px;color:#794f27;font-weight:600;white-space:nowrap;">仅显示有排期</span>
                     </div>
                 </div>
-                <div id="personnel-view-table" class="personnel-view-table"></div>
+                <div id="personnel-view-table" class="personnel-view-table" role="region" aria-label="人员排期表" tabindex="0"></div>
             </div>
 
             <!-- 冲突预警弹窗 -->
@@ -242,7 +240,7 @@
                 <span class="close">&times;</span>
                 <h2>项目信息</h2>
                 <div class="template-toolbar">
-                    <select id="project-template-select" class="toolbar-select">
+                    <select id="project-template-select" class="toolbar-select" aria-label="选择项目模板">
                         <option value="">选择项目模板</option>
                     </select>
                     <button type="button" id="apply-template" class="btn">应用模板</button>
@@ -352,8 +350,8 @@
                     <!-- 项目组：同名日程关联 -->
                     <div id="project-group-section" class="form-group" style="display:none;background:rgba(25,200,185,0.06);border:1px solid rgba(25,200,185,0.2);border-radius:12px;padding:10px 14px;margin-top:4px;">
                         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-                            <span style="font-size:12px;font-weight:700;color:#19c8b9;">📎 项目组</span>
-                            <span id="project-group-count" style="font-size:11px;color:#8B7E6A;"></span>
+                            <span style="font-size:12px;font-weight:700;color:#0a6159;">项目组</span>
+                            <span id="project-group-count" style="font-size:11px;color:#6b5f4e;"></span>
                         </div>
                         <div id="project-group-list" style="max-height:120px;overflow-y:auto;font-size:11px;color:#794f27;"></div>
                     </div>
@@ -538,7 +536,7 @@
                     <p class="hint-text">备份文件将保存到服务器 backups 文件夹中</p>
                     <div class="backup-section">
                         <div class="form-group">
-                            <button id="backup-to-host" class="btn primary">📦 一键备份到宿主机</button>
+                            <button id="backup-to-host" class="btn primary">一键备份到宿主机</button>
                             <p>将所有设置和排期数据备份到服务器指定文件夹</p>
                         </div>
                         <div class="backup-list-container">
@@ -551,18 +549,18 @@
                     <hr style="border: none; border-top: 1px solid rgba(0,0,0,0.08); margin: 20px 0;">
                     <div class="restore-section">
                         <div class="form-group">
-                            <button id="restore-from-host" class="btn">📥 从备份恢复</button>
+                            <button id="restore-from-host" class="btn">从备份恢复</button>
                             <p>从服务器备份文件夹选择恢复数据</p>
                         </div>
                     </div>
                     <hr style="border: none; border-top: 1px solid rgba(0,0,0,0.08); margin: 20px 0;">
                     <div class="form-group">
-                        <button id="export-data" class="btn">💾 下载备份文件</button>
+                        <button id="export-data" class="btn">下载备份文件</button>
                         <p>下载 JSON 格式的备份文件到本地</p>
                     </div>
                     <div class="form-group">
                         <input type="file" id="import-file" accept=".json" style="display: none;">
-                        <button id="import-data" class="btn">📤 导入备份文件</button>
+                        <button id="import-data" class="btn">导入备份文件</button>
                         <p>从本地选择备份文件恢复数据</p>
                     </div>
                 </div>
@@ -753,7 +751,7 @@
                     </div>
                     <div class="form-actions" style="gap:8px;">
                         <button id="webhook-save" class="btn primary">保存设置</button>
-                        <button id="webhook-test" class="btn secondary">🔗 测试连通性</button>
+                        <button id="webhook-test" class="btn secondary">测试连通性</button>
                         <button id="webhook-load-defaults" class="btn">加载默认模板</button>
                     </div>
                 </div>
@@ -791,12 +789,12 @@
     <div id="webhook-push-modal" class="modal">
         <div class="modal-content" style="max-width:500px;">
             <span class="close" id="close-webhook-push">&times;</span>
-            <h2>📤 Webhook 推送</h2>
+            <h2>Webhook 推送</h2>
             <div class="form-group">
                 <label>推送类型:</label>
                 <div style="display:flex;gap:8px;margin-top:8px;">
-                    <button id="webhook-push-daily-btn" class="btn primary" style="flex:1;">📅 日通告推送</button>
-                    <button id="webhook-push-weekly-btn" class="btn secondary" style="flex:1;">📋 周通告推送</button>
+                    <button id="webhook-push-daily-btn" class="btn primary" style="flex:1;">日通告推送</button>
+                    <button id="webhook-push-weekly-btn" class="btn secondary" style="flex:1;">周通告推送</button>
                 </div>
             </div>
             <div id="webhook-push-daily-section" class="form-group" style="display:none;">
@@ -995,19 +993,19 @@
     <!-- 移动端底部固定工具栏 -->
     <nav id="mobile-bottom-bar" class="mobile-bottom-bar" aria-label="移动端视图导航">
         <button class="mobile-bar-btn" data-view="day">
-            <span class="mobile-bar-icon">📅</span>
+            <span class="mobile-bar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="12" y1="14" x2="12" y2="18"/></svg></span>
             <span class="mobile-bar-label">日</span>
         </button>
         <button class="mobile-bar-btn active" data-view="week">
-            <span class="mobile-bar-icon">📋</span>
+            <span class="mobile-bar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="7" y1="15" x2="17" y2="15"/><line x1="7" y1="18" x2="14" y2="18"/></svg></span>
             <span class="mobile-bar-label">周</span>
         </button>
         <button class="mobile-bar-btn" data-view="month">
-            <span class="mobile-bar-icon">🗓</span>
+            <span class="mobile-bar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><rect x="6" y="13" width="3" height="3" rx="0.5"/><rect x="10.5" y="13" width="3" height="3" rx="0.5"/><rect x="15" y="13" width="3" height="3" rx="0.5"/></svg></span>
             <span class="mobile-bar-label">月</span>
         </button>
         <button class="mobile-bar-btn" data-view="personnel">
-            <span class="mobile-bar-icon">👥</span>
+            <span class="mobile-bar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
             <span class="mobile-bar-label">人</span>
         </button>
         <button class="mobile-bar-btn" id="mobile-bar-more">

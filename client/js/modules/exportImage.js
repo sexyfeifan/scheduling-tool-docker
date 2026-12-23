@@ -26,7 +26,7 @@ export async function waitForExportReady(root) {
 }
 
 function cleanExportDocument(doc) {
-    doc.querySelectorAll('.card-more, .card-actions, .delete-btn, .copy-btn, .empty-add-btn, .add-btn, .notice-day-btn, .sort-day-btn').forEach(el => el.remove());
+    doc.querySelectorAll('.card-more, .card-actions, .delete-btn, .copy-btn, .empty-add-btn, .add-btn, .notice-day-btn, .sort-day-btn, .project-card-open').forEach(el => el.remove());
     doc.querySelectorAll('*').forEach(el => {
         el.style?.setProperty('animation', 'none', 'important');
         el.style?.setProperty('transition', 'none', 'important');

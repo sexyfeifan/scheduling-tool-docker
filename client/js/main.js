@@ -21,6 +21,7 @@ import {
     serializeOptionValues
 } from './modules/formValues.js';
 import { renderProjectCardIcons, resolveOrientation, resolvePlatformIcon, waitForCardIcons } from './modules/cardIcons.js';
+import { ensureTextContrast } from './modules/utils.js';
 
 // XSS 安全：转义 HTML 特殊字符
 function escapeHtml(str) {
@@ -1082,7 +1083,10 @@ function initSVGIcons() {
         'heatmap-btn': { icon: 'heatmap', text: ' 热力图' },
         'webhook-btn': { icon: 'webhook', text: ' 推送' },
         'admin-btn': { icon: 'admin', text: ' 设置' },
-        'conflict-btn': { icon: 'conflict', text: ' 预警' }
+        'conflict-btn': { icon: 'conflict', text: ' 预警' },
+        'force-refresh': { icon: 'refresh', text: '' },
+        'month-export': { icon: 'export', text: '' },
+        'personnel-export': { icon: 'export', text: '' }
     };
     
     for (const [btnId, { icon, text }] of Object.entries(iconMap)) {
@@ -1270,7 +1274,7 @@ function renderDayView(date) {
     contentEl.innerHTML = '';
     const dayProjects = scheduleData[dateStr] || [];
     if (dayProjects.length === 0) {
-        contentEl.innerHTML = '<div style="text-align:center;padding:40px;color:#c4b89e;font-size:18px;">🈚️ 当日无排期</div>';
+        contentEl.innerHTML = '<div style="text-align:center;padding:40px;color:#6f6455;font-size:18px;">🈚️ 当日无排期</div>';
         return;
     }
 
@@ -1400,13 +1404,15 @@ function createProjectCard(project, dateStr) {
     if (writeLocked) card.title = getScheduleWriteLockMessage();
     card.dataset.date = dateStr;
     card.dataset.projectId = project.id;
-    card.tabIndex = 0;
-    card.setAttribute('role', 'button');
-    card.setAttribute('aria-label', `${project.name || '未命名项目'}，${dateStr}，${project.startTime || '时间待定'}，打开详情`);
+    // 卡片本身不再是 button；主操作由独立的透明按钮承担，
+    // 这样卡片内的「•••」菜单与复制/删除按钮不再是嵌套可交互控件。
+    const openLabel = `${project.name || '未命名项目'}，${dateStr}，${project.startTime || '时间待定'}，打开详情`;
     card.dataset.status = project.status || '待确认';
     if (project.type) card.dataset.type = project.type;
     
     const typeColor = project.type ? getTypeColor(project.type) : null;
+    // 白字标签底色压暗到可读范围；原始类型色仍用于卡片描边/圆点的语义色。
+    const typeTagColor = typeColor ? ensureTextContrast(typeColor) : null;
     const typeCardColors = project.type ? getTypeCardColors(project.type) : null;
     
     // 无类型时卡片为默认白色
@@ -1480,16 +1486,17 @@ function createProjectCard(project, dateStr) {
     const statusClass = statusClassMap[project.status] || 'pending';
     const statusBadge = `<span class="status-badge status-${statusClass}">${escapeHtml(project.status || '待确认')}</span>`;
     const locationBadge = project.location
-        ? `<span class="project-location">📍 ${escapeHtml(project.location)}</span>`
+        ? `<span class="project-location">${escapeHtml(project.location)}</span>`
         : '';
     
     card.innerHTML = `
+        ${writeLocked ? '' : `<button type="button" class="project-card-open" aria-label="${escapeAttr(openLabel)}"></button>`}
         <div class="project-title">
             <span title="${escapeAttr(project.name)}">${escapeHtml(project.name)}</span>
             <details class="card-more">
                 <summary aria-label="打开项目操作菜单" title="更多操作">•••</summary>
                 <div class="card-menu">
-                    <button class="copy-btn">📋 复制</button>
+                    <button class="copy-btn">复制</button>
                     <button class="delete-btn">删除</button>
                 </div>
             </details>
@@ -1502,17 +1509,13 @@ function createProjectCard(project, dateStr) {
         </div>
         ${staffInfo}
         <div class="project-tags">
-            ${project.type ? `<span style="display:inline-flex;align-items:center;justify-content:center;padding:2px 8px;border-radius:12px;font-size:10px;font-weight:700;color:#fff;background:${typeColor};height:18px;line-height:1;white-space:nowrap;letter-spacing:0.3px;">${escapeHtml(project.type)}</span>` : ''}
+            ${project.type ? `<span style="display:inline-flex;align-items:center;justify-content:center;padding:2px 8px;border-radius:12px;font-size:10px;font-weight:700;color:#fff;background:${typeTagColor};height:18px;line-height:1;white-space:nowrap;letter-spacing:0.3px;">${escapeHtml(project.type)}</span>` : ''}
             ${renderProjectCardIcons(project)}
         </div>
     `;
     
     // 添加点击事件
     if (!writeLocked) {
-        card.addEventListener('keydown', event => {
-            if (event.target !== card || !['Enter', ' '].includes(event.key)) return;
-            event.preventDefault(); editProject(dateStr, project.id);
-        });
         card.addEventListener('click', (e) => {
             if (e.target.closest('.card-more')) return;
             editProject(dateStr, project.id);
@@ -2337,7 +2340,7 @@ function editProject(dateStr, projectId) {
                 groupList.innerHTML = groupEntries.map(e => {
                     const d = new Date(e.date + 'T00:00:00');
                     const wd = ['周日','周一','周二','周三','周四','周五','周六'][d.getDay()];
-                    return `<div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid rgba(0,0,0,0.05);"><span>${d.getMonth()+1}月${d.getDate()}日 ${wd}</span><span style="color:#8B7E6A;">${escapeHtml(e.project.status)}</span></div>`;
+                    return `<div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid rgba(0,0,0,0.05);"><span>${d.getMonth()+1}月${d.getDate()}日 ${wd}</span><span style="color:#6b5f4e;">${escapeHtml(e.project.status)}</span></div>`;
                 }).join('');
             }
         } else {
@@ -2504,7 +2507,7 @@ function showSyncDialog(changes, { groupEntries, original, dataEpoch }) {
             const label = fieldLabels[c.field] || c.field;
             const from = Array.isArray(c.from) ? c.from.join(', ') : (c.from || '空');
             const to = Array.isArray(c.to) ? c.to.join(', ') : (c.to || '空');
-            return `<div style="padding:4px 0;border-bottom:1px solid rgba(0,0,0,0.06);"><strong>${escapeHtml(label)}</strong>: <span style="color:#999;text-decoration:line-through;">${escapeHtml(String(from))}</span> → <span style="color:#19c8b9;font-weight:600;">${escapeHtml(String(to))}</span></div>`;
+            return `<div style="padding:4px 0;border-bottom:1px solid rgba(0,0,0,0.06);"><strong>${escapeHtml(label)}</strong>: <span style="color:#6b5f4e;text-decoration:line-through;">${escapeHtml(String(from))}</span> → <span style="color:#0a6159;font-weight:600;">${escapeHtml(String(to))}</span></div>`;
         }).join('');
     }
     
@@ -2627,7 +2630,7 @@ function renderBackupListFromData(backups, limit = 20) {
             </div>
             <div class="backup-item-actions">
                 <button class="btn restore-backup-btn" data-path="${escapeHtml(backup.path)}" ${backup.valid === false ? 'disabled title="备份不可用，请检查原文件"' : ''}>预览并恢复</button>
-                <button class="btn delete-backup-btn" data-path="${escapeHtml(backup.path)}" style="color:#e74c3c;">🗑 删除</button>
+                <button class="btn delete-backup-btn" data-path="${escapeHtml(backup.path)}" style="color:#e74c3c;">删除</button>
             </div>
         `;
         backupList.appendChild(item);
@@ -2846,7 +2849,7 @@ async function showConflictModal() {
         const conflicts = result.conflicts || [];
 
         if (conflicts.length === 0) {
-            content.innerHTML = '<div style="text-align:center;padding:24px;"><span style="font-size:48px;">✅</span><p style="margin-top:12px;color:#6fba2c;font-weight:700;">本周无人员冲突</p></div>';
+            content.innerHTML = '<div style="text-align:center;padding:24px;"><p style="color:#3f7a1d;font-weight:700;">本周无人员冲突</p></div>';
             return;
         }
 
@@ -3111,8 +3114,6 @@ function renderHeatmapStats(range) {
     const personList = document.getElementById('heatmap-person-list');
     const dayList = document.getElementById('heatmap-day-list');
 
-    const medals = ['🥇', '🥈', '🥉'];
-
     function renderBars(container, dataObj, emptyMsg, showMedals) {
         if (!container) return;
         const entries = Object.entries(dataObj).sort((a, b) => b[1] - a[1]);
@@ -3122,7 +3123,7 @@ function renderHeatmapStats(range) {
         }
         const maxVal = entries[0][1];
         container.innerHTML = entries.map(([label, count], index) => {
-            const medal = showMedals && index < 3 ? medals[index] + ' ' : '';
+            const medal = showMedals && index < 3 ? `<span class="heatmap-rank">${index + 1}</span>` : '';
             return `
             <div class="heatmap-bar-row${showMedals && index < 3 ? ' heatmap-bar-top' : ''}">
                 <div class="heatmap-bar-label">${medal}${escapeHtml(label)}</div>
@@ -3317,9 +3318,9 @@ function loadApiSettings() {
             // Auth info
             let authHtml;
             if (ep.auth && ep.auth !== '无') {
-                authHtml = `<span style="font-size:10px;color:#8B7E6A;">🔐 ${escapeHtml(ep.auth)}</span>`;
+                authHtml = `<span style="font-size:10px;color:#6b5f4e;">${escapeHtml(ep.auth)}</span>`;
             } else {
-                authHtml = `<span style="font-size:10px;color:#10B981;">🔓 公开</span>`;
+                authHtml = `<span style="font-size:10px;color:#0a7a55;">公开</span>`;
             }
             html += `<div style="display:flex;gap:8px;align-items:center;margin-top:4px;">`;
             html += authHtml;
@@ -4391,6 +4392,120 @@ async function createMultipleProjects(projectNames, date) {
 
 // 拖拽开始
 let dragDataEpoch = '';
+const DRAG_DAY_IDS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+let dragGhostState = null;
+let dragGhostFrame = 0;
+
+function getDragGhostDropLabel(column) {
+    const index = DRAG_DAY_IDS.indexOf(column.id);
+    if (index < 0) return '';
+    const date = getWeekDates(currentMonday)[index];
+    return `周${'一二三四五六日'[index]} · ${date.getMonth() + 1}/${date.getDate()}`;
+}
+
+function clearDragGhost() {
+    if (dragGhostFrame) window.cancelAnimationFrame(dragGhostFrame);
+    dragGhostFrame = 0;
+    if (dragGhostState) {
+        dragGhostState.element.remove();
+        dragGhostState = null;
+    }
+}
+
+// 采用 velocity-drag 的思路：由 pointer 跟随的浮层承载拖拽反馈，
+// 用速度驱动轻微倾斜与缩放；排期保存/冲突校验仍走原有 HTML5 drag & drop。
+function updateDragGhostTarget(event) {
+    if (!dragGhostState) return;
+    const x = Number(event.clientX), y = Number(event.clientY);
+    if (Number.isFinite(x) && Number.isFinite(y) && (x || y)) {
+        dragGhostState.targetX = x - dragGhostState.grabX;
+        dragGhostState.targetY = y - dragGhostState.grabY;
+    }
+    const column = event.target && typeof event.target.closest === 'function'
+        ? event.target.closest('.day-column')
+        : null;
+    dragGhostState.label.textContent = column && DRAG_DAY_IDS.includes(column.id)
+        ? `松开放到 ${getDragGhostDropLabel(column)}`
+        : '拖到目标日期放开';
+}
+
+document.addEventListener('dragover', event => {
+    if (dragGhostState) updateDragGhostTarget(event);
+});
+
+function startDragGhost(card, event) {
+    clearDragGhost();
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const rect = card.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+
+    const ghost = card.cloneNode(true);
+    ghost.classList.add('drag-ghost');
+    ghost.classList.remove('dragging');
+    ghost.removeAttribute('data-project-id');
+    ghost.inert = true;
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.style.position = 'fixed';
+    ghost.style.left = '0';
+    ghost.style.top = '0';
+    ghost.style.width = `${rect.width}px`;
+    ghost.style.height = `${rect.height}px`;
+    ghost.style.margin = '0';
+    ghost.style.transition = 'none';
+    ghost.style.transformOrigin = 'center center';
+    ghost.style.willChange = 'transform';
+    ghost.style.zIndex = '9999';
+
+    const label = document.createElement('div');
+    label.className = 'drag-ghost-target';
+    label.textContent = '拖到目标日期放开';
+    ghost.appendChild(label);
+    document.body.appendChild(ghost);
+
+    // 隐藏浏览器默认的拖拽影子；不支持时保留默认影子，不影响拖拽逻辑。
+    try {
+        if (event.dataTransfer && typeof event.dataTransfer.setDragImage === 'function') {
+            const spacer = document.createElement('div');
+            spacer.style.cssText = 'position:fixed;left:-10px;top:-10px;width:1px;height:1px;opacity:0;pointer-events:none;';
+            document.body.appendChild(spacer);
+            event.dataTransfer.setDragImage(spacer, 0, 0);
+            setTimeout(() => spacer.remove(), 0);
+        }
+    } catch { /* 合成 dragstart 或浏览器限制时继续走原生拖拽 */ }
+
+    const pointerX = Number(event.clientX) || 0;
+    const pointerY = Number(event.clientY) || 0;
+    const hasPointer = pointerX !== 0 || pointerY !== 0;
+    const state = {
+        element: ghost,
+        label,
+        x: rect.left,
+        y: rect.top,
+        targetX: rect.left,
+        targetY: rect.top,
+        vx: 0,
+        vy: 0,
+        grabX: hasPointer ? pointerX - rect.left : rect.width / 2,
+        grabY: hasPointer ? pointerY - rect.top : rect.height / 2
+    };
+    dragGhostState = state;
+    ghost.style.transform = `translate3d(${rect.left}px, ${rect.top}px, 0) scale(1.02)`;
+
+    const tick = () => {
+        if (dragGhostState !== state) return;
+        const previousX = state.x, previousY = state.y;
+        state.x += (state.targetX - state.x) * 0.42;
+        state.y += (state.targetY - state.y) * 0.42;
+        state.vx = state.x - previousX;
+        state.vy = state.y - previousY;
+        const speed = Math.hypot(state.vx, state.vy);
+        const rotate = Math.max(-7, Math.min(7, state.vx * 0.12));
+        const scale = 1.02 + Math.min(0.03, speed * 0.002);
+        ghost.style.transform = `translate3d(${state.x}px, ${state.y}px, 0) rotate(${rotate.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+        dragGhostFrame = window.requestAnimationFrame(tick);
+    };
+    dragGhostFrame = window.requestAnimationFrame(tick);
+}
 
 function handleDragStart(e) {
     dragSrcElement = this;
@@ -4398,11 +4513,13 @@ function handleDragStart(e) {
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/html', this.innerHTML);
     this.classList.add('dragging');
+    startDragGhost(this, e);
 }
 
 // 拖拽结束
 function handleDragEnd() {
     this.classList.remove('dragging');
+    clearDragGhost();
     // 移除所有列的拖拽样式
     document.querySelectorAll('.day-column').forEach(column => {
         column.classList.remove('drag-over');
@@ -4433,6 +4550,7 @@ async function handleDrop(e) {
     if (e.stopPropagation) {
         e.stopPropagation();
     }
+    clearDragGhost();
 
     if (isScheduleWriteLocked()) {
         showToast(getScheduleWriteLockMessage(), 'warning');

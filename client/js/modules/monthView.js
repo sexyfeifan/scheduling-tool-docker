@@ -4,7 +4,7 @@
  * 配色沿用周视图卡片颜色
  */
 
-import { escapeHtml, escapeAttr, formatDate, getMonday, shiftCalendarMonth } from './utils.js';
+import { escapeHtml, escapeAttr, formatDate, getMonday, shiftCalendarMonth, ensureTextContrast } from './utils.js';
 import { getProjectPeople } from '../../../shared/personnel.mjs';
 
 export function createMonthViewModule({ api, onJumpToWeek }) {
@@ -26,7 +26,7 @@ export function createMonthViewModule({ api, onJumpToWeek }) {
   const TYPE_COLORS_PROXY = new Proxy({}, {
     get(_, typeName) {
       const hex = (window.typeColors && Object.hasOwn(window.typeColors, typeName) && window.typeColors[typeName]) || (window.getTypeColor && window.getTypeColor(typeName)) || '#9f927d';
-      return { bg: hex, color: '#fff' };
+      return { bg: ensureTextContrast(hex), color: '#fff' };
     }
   });
   const STATUS_COLORS = {
@@ -118,7 +118,7 @@ export function createMonthViewModule({ api, onJumpToWeek }) {
             getProjectPeople(proj, window.__currentSettings).forEach(person => personSet.set(JSON.stringify([person.name, person.roleKey]), person));
           });
           [...personSet.values()].slice(0, 6).forEach(({ name, roleKey: role, roleLabel: label }) => {
-            const c = ROLE_COLORS[role] || '#999';
+            const c = ensureTextContrast(ROLE_COLORS[role] || '#999');
             html += `<div class="month-gantt-bar" style="background:${c};color:#fff;" title="${escapeAttr(name)} (${escapeAttr(label)})">`;
             html += `<span class="gantt-bar-name">${escapeHtml(name)}</span>`;
             html += `<span style="font-size:9px;opacity:0.8;">${escapeHtml(label)}</span>`;

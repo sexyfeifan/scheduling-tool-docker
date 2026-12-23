@@ -1,4 +1,4 @@
-import { escapeHtml, formatDate, getMonday } from './modules/utils.js';
+import { escapeHtml, formatDate, getMonday, ensureTextContrast } from './modules/utils.js';
 import { minutesSinceMidnight } from './modules/date.js';
 import { renderProjectCardIcons, waitForCardIcons } from './modules/cardIcons.js';
 import { getStoredRoleValue } from './modules/formValues.js';
@@ -218,7 +218,8 @@ function entriesInRange(start, end) {
 }
 
 function cardHtml(project, date) {
-    const color = typeColor(project.type);
+    // 时间标签的底色是半透明白叠在类型浅底上，比纯白略暗，留一点余量到 5:1。
+    const color = ensureTextContrast(typeColor(project.type), 5);
     const people = projectPeople(project).map((item) => item.name).slice(0, 4).join('、');
     const chips = [
         project.startTime ? `<span class="ro-chip ro-card-time">${escapeHtml(project.startTime)}</span>` : '',

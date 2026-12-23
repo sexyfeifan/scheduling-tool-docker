@@ -288,7 +288,7 @@ export function createApiClient({
                     return { preview: `${date} 没有排期项目` };
                 }
                 const lines = daySchedule.projects.map((p, i) => `${i + 1}. ${p.name} | ${p.location || '-'} | ${p.director || '-'} | ${p.startTime || '-'}`);
-                return { preview: `📋 ${date} 通告\n\n${lines.join('\n')}` };
+                return { preview: `${date} 通告\n\n${lines.join('\n')}` };
             }
             return { preview: '周通告预览请使用推送功能' };
         },

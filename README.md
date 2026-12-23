@@ -1,19 +1,20 @@
 # 罐头场通告排期 — Docker 版本
 
-> 当前版本：**v3.91** | 已发布镜像：`sexyfeifan/scheduling-tool:3.91`
+> 当前源码：**v3.92**（本地开发，未发布镜像）| 已发布镜像：`sexyfeifan/scheduling-tool:3.91`
 
 面向拍摄和内容制作团队的自托管排期工作台。用日、周、月和人员视图统筹项目，通过独立只读页面分享拍摄安排。支持在 NAS 或服务器上部署，团队变更实时同步。
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/sexyfeifan/scheduling-tool)](https://hub.docker.com/r/sexyfeifan/scheduling-tool)
 [![Docker Image Size](https://img.shields.io/docker/image-size/sexyfeifan/scheduling-tool/latest)](https://hub.docker.com/r/sexyfeifan/scheduling-tool/tags)
 
-## v3.91 更新
+## v3.92 更新
 
-- **AI 读取指南**。从「更多 → AI 读取指南」打开，复制提示词和 curl 命令，或下载排期 JSON。排期读取沿用工作区登录。
-- **设置首页**。首次解锁和再次打开都显示「设置」页。设置中的访问控制保留编辑密码管理，已有只读看板沿用原访问规则。
-- **精简排期表单**。全景按拍摄日期展示项目和投放平台。历史制作流程与拍摄结束时间仍随完整备份保留。
+- **拖拽惯性反馈**。桌面周视图拖动卡片时显示跟随指针的浮层，随拖动速度轻微倾斜、缩放，并在底部提示目标日期；原有保存、冲突校验和触屏长按流程不变。
+- **人员列宽拖动**。人员视图姓名列右缘可以拖动调宽；方向键微调，Home / End 到最小 / 最大，Esc 或双击恢复默认，偏好保存在浏览器。
+- **无障碍与可读性**。卡片不再嵌套可交互控件，新增独立的「打开详情」按钮；对比度、状态与类型标签、表单控件名称按 WCAG AA 修正。
+- **字体自托管**。Nunito 与 Noto Sans SC 子集移入本地资源，不再请求外部字体 CDN；CSP 只允许同源字体。
 
-完整变更和验证结果见 [更新日志](CHANGELOG.md)和 [v3.91 发布与验收记录](docs/RELEASE-v3.91.md)。
+完整变更和验证结果见 [更新日志](CHANGELOG.md)和 [v3.92 发布与验收记录](docs/RELEASE-v3.92.md)。
 
 ## 功能
 
