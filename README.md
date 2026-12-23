@@ -1,6 +1,6 @@
 # 罐头场通告排期 — Docker 版本
 
-> 当前源码：**v3.92**（本地开发，未发布镜像）| 已发布镜像：`sexyfeifan/scheduling-tool:3.91`
+> 当前版本：**v3.92** | 已发布镜像：`sexyfeifan/scheduling-tool:3.92`
 
 面向拍摄和内容制作团队的自托管排期工作台。用日、周、月和人员视图统筹项目，通过独立只读页面分享拍摄安排。支持在 NAS 或服务器上部署，团队变更实时同步。
 
@@ -31,7 +31,7 @@
 
 ## Docker 部署
 
-发布镜像支持 Linux AMD64 和 ARM64。需要 Docker Engine 和支持 `up --wait` 的 Docker Compose v2。生产部署建议使用明确的版本标签。当前 `3.91` 与 `latest` 指向同一双架构镜像。 [Docker Hub 标签](https://hub.docker.com/r/sexyfeifan/scheduling-tool/tags)
+发布镜像支持 Linux AMD64 和 ARM64。需要 Docker Engine 和支持 `up --wait` 的 Docker Compose v2。生产部署建议使用明确的版本标签。当前 `3.92` 与 `latest` 指向同一双架构镜像。 [Docker Hub 标签](https://hub.docker.com/r/sexyfeifan/scheduling-tool/tags)
 
 ### 全新安装
 
@@ -63,7 +63,7 @@
 ### 升级已有实例
 
 1. 从管理后台导出**完整备份**。保存原 Compose、`.env` 和一致的 SQLite 物理副本。可以先停止服务再复制整个数据目录，也可以使用 SQLite 一致性备份。
-2. 在原有 Compose 中仅将镜像标签改为 `sexyfeifan/scheduling-tool:3.91`，保留现有端口、挂载、运行用户、环境变量和重启策略。
+2. 在原有 Compose 中仅将镜像标签改为 `sexyfeifan/scheduling-tool:3.92`，保留现有端口、挂载、运行用户、环境变量和重启策略。
 3. 在原部署目录执行以下命令。飞牛 OS 可在「Docker → Compose」对原项目完成拉取和重建。
 
    ```bash
@@ -78,7 +78,7 @@
 
 - 从「备份与恢复」下载带校验和的完整备份。其中包含排期、设置、项目模板和操作历史。业务 JSON 或 CSV 导出用于交换排期数据。
 - 恢复前先在隔离实例预检，核对备份来源、项目、模板和历史。网页支持预检和恢复不超过 64 MiB 的本地文件，较大文件可使用服务端归档。旧备份缺少历史或部分私密设置时，应用会在预检中提示，并保留恢复目标中已有的对应数据。
-- v3.91 使用数据结构版本 3、备份格式版本 2。已验证 v3.90 的现有数据库直接升级与完整备份恢复，也覆盖了其他历史 3.x 版本及三份真实 2.x 归档。 [兼容性验收记录](docs/RELEASE-v3.91.md)
+- v3.92 使用数据结构版本 3、备份格式版本 2。已验证 v3.91 的现有数据库直接升级与完整备份恢复，也覆盖了其他历史 3.x 版本及三份真实 2.x 归档。 [兼容性验收记录](docs/RELEASE-v3.92.md)
 
 ## 访问控制
 
